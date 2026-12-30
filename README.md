@@ -14,3 +14,7 @@ A Godot 4.8 project holding the `input_harness`, `directional_remap` and `hold_l
 - Benchmark: `godot --headless --path . res://tests/benchmark.tscn`
 
 Copy only the addon folders you need into other projects. Each has its own README.
+
+## License
+
+[MIT](LICENSE)
