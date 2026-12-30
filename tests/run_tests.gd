@@ -1,0 +1,587 @@
+extends Node
+## Run with: godot --headless --path . res://tests/run_tests.tscn
+## Sends real InputEvents through Godot and controls time with a fake clock.
+
+const PAD_A := 0
+const PAD_B := 4
+
+var now := 1_000_000
+var log_: Array[HarnessEvent] = []
+var failures := 0
+var checks := 0
+var current := ""
+
+
+func _ready() -> void:
+	InputHarness._clock = func() -> int: return now
+	InputHarness._last_usec = now
+	for method in get_method_list():
+		if String(method.name).begins_with("test_"):
+			current = method.name
+			await _reset()
+			await call(method.name)
+	print("%d checks, %d failed" % [checks, failures])
+	get_tree().quit(1 if failures > 0 else 0)
+
+
+func _reset() -> void:
+	get_tree().paused = false
+	Engine.time_scale = 1.0
+	Engine.max_fps = 0
+	InputHarness._listeners.clear()
+	InputHarness.load_config(_config(), "")
+	wait(10.0)
+	log_.clear()
+	for name_ in [&"move", &"look", &"jump", &"fire", &"hold", &"cool", &"save", &"plain_s", &"next", &"ui"]:
+		InputHarness.action(name_).triggered.connect(func(e: HarnessEvent) -> void: log_.append(e))
+	await get_tree().process_frame
+
+
+func _config() -> HarnessConfig:
+	var c := HarnessConfig.new()
+	c.actions = [_action(&"move", 2), _action(&"look", 2), _action(&"jump"), _action(&"fire"),
+		_action(&"hold"), _action(&"cool"), _action(&"save"), _action(&"plain_s"),
+		_action(&"next"), _action(&"ui"), _action(&"menu")]
+	for a in c.actions:
+		if a.name in [&"fire", &"hold"]:
+			a.retrigger_enabled = true
+	c.actions[2].buffer_time = 0.1
+	c.actions[5].cooldown = 0.5
+	c.actions[9].ignore_ui = true
+	var g := HarnessContext.new()
+	g.name = &"gameplay"
+	g.bindings = [
+		_bind(&"move", key(KEY_W), 3), _bind(&"move", key(KEY_D), 2), _bind(&"move", null, 0, 1),
+		_bind(&"look", null, 0, 3), _bind(&"look", null, 0, 2),
+		_bind(&"jump", key(KEY_SPACE)), _bind(&"jump", pad(JOY_BUTTON_A)), _bind(&"jump", key(KEY_J)),
+		_bind(&"fire", mouse(MOUSE_BUTTON_LEFT)), _bind(&"fire", axis(JOY_AXIS_TRIGGER_RIGHT)),
+		_bind(&"hold", key(KEY_H)), _bind(&"cool", key(KEY_C)),
+		_bind(&"save", key(KEY_S, true)), _bind(&"plain_s", key(KEY_S)),
+		_bind(&"next", mouse(MOUSE_BUTTON_WHEEL_DOWN)), _bind(&"ui", key(KEY_U))]
+	var m := HarnessContext.new()
+	m.name = &"menu"
+	m.bindings = [_bind(&"menu", key(KEY_ENTER)), _bind(&"menu", key(KEY_SPACE))]
+	c.contexts = [g, m]
+	c.starting_contexts = [&"gameplay"]
+	return c
+
+
+func _action(n: StringName, kind := 0) -> HarnessAction:
+	var a := HarnessAction.new()
+	a.name = n
+	a.kind = kind as HarnessAction.Kind
+	return a
+
+
+func _bind(n: StringName, e: InputEvent, part := 0, type := 0) -> HarnessBinding:
+	var b := HarnessBinding.new()
+	b.action = n
+	b.event = e
+	b.part = part as HarnessBinding.Part
+	b.type = type as HarnessBinding.InputType
+	return b
+
+
+func key(k: Key, ctrl := false) -> InputEventKey:
+	var e := InputEventKey.new()
+	e.physical_keycode = k
+	e.keycode = k
+	e.ctrl_pressed = ctrl
+	return e
+
+
+func mouse(b: MouseButton) -> InputEventMouseButton:
+	var e := InputEventMouseButton.new()
+	e.button_index = b
+	return e
+
+
+func pad(b: JoyButton, device := PAD_A) -> InputEventJoypadButton:
+	var e := InputEventJoypadButton.new()
+	e.button_index = b
+	e.device = device
+	return e
+
+
+func axis(a: JoyAxis, value := 1.0, device := PAD_A) -> InputEventJoypadMotion:
+	var e := InputEventJoypadMotion.new()
+	e.axis = a
+	e.axis_value = value
+	e.device = device
+	return e
+
+
+func send(e: InputEvent) -> void:
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+
+func press(e: InputEvent) -> void:
+	e.pressed = true
+	send(e)
+
+
+func release(e: InputEvent) -> void:
+	e = e.duplicate()
+	e.pressed = false
+	send(e)
+
+
+func wait(seconds: float, step := 0.1) -> void:
+	while seconds > 1e-9:
+		now += roundi(minf(step, seconds) * 1e6)
+		seconds -= step
+		InputHarness._advance()
+		InputHarness._flush()
+
+
+func check(ok: bool, message: String) -> void:
+	checks += 1
+	if not ok:
+		failures += 1
+		print("FAIL %s: %s | %s" % [current, message, log_])
+
+
+func phases(n: StringName) -> String:
+	var text := ""
+	for e in log_:
+		if e.action == n:
+			text += "DRU"[e.phase]
+	return text
+
+
+func test_same_events_from_every_source() -> void:
+	var runs := []
+	for kind in 4:
+		log_.clear()
+		match kind:
+			0: press(mouse(MOUSE_BUTTON_LEFT))
+			1: send(axis(JOY_AXIS_TRIGGER_RIGHT, 1.0))
+			2: InputHarness.inject(&"fire", true)
+			3: InputHarness.inject(&"fire", 1.0, &"keyboard_2")
+		wait(0.65)
+		match kind:
+			0: release(mouse(MOUSE_BUTTON_LEFT))
+			1: send(axis(JOY_AXIS_TRIGGER_RIGHT, 0.0))
+			2: InputHarness.inject(&"fire", false)
+			3: InputHarness.inject(&"fire", 0.0, &"keyboard_2")
+		runs.append(log_.map(func(e: HarnessEvent) -> Array:
+			return [e.phase, e.count, snappedf(e.held_time, 0.001), e.strength, e.cancelled]))
+	check(runs[0] == [[0, 0, 0.0, 1.0, false], [1, 1, 0.4, 1.0, false], [1, 2, 0.5, 1.0, false],
+		[1, 3, 0.6, 1.0, false], [2, 3, 0.65, 0.0, false]], "timeline %s" % [runs[0]])
+	for i in range(1, 4):
+		check(runs[i] == runs[0], "source %d differs: %s" % [i, runs[i]])
+
+
+func test_retrigger_count_ignores_frame_rate() -> void:
+	for step: float in [1.0 / 240.0, 1.0 / 60.0, 1.0 / 30.0, 0.2]:
+		log_.clear()
+		press(key(KEY_H))
+		wait(1.05, step)
+		release(key(KEY_H))
+		check(phases(&"hold") == "DRRRRRRRU", "step %.4f gave %s" % [step, phases(&"hold")])
+		check(log_[-1].count == 7, "final count")
+
+
+func test_stall_is_capped() -> void:
+	press(key(KEY_H))
+	wait(0.4)
+	log_.clear()
+	now += 5_000_000
+	InputHarness._advance()
+	InputHarness._flush()
+	check(log_.size() <= 3, "burst of %d" % log_.size())
+	release(key(KEY_H))
+
+
+func test_sources_are_separate() -> void:
+	press(pad(JOY_BUTTON_A, PAD_A))
+	press(pad(JOY_BUTTON_A, PAD_B))
+	press(key(KEY_SPACE))
+	check(log_.map(func(e: HarnessEvent) -> StringName: return e.source)
+		== [&"gamepad_1", &"gamepad_5", &"keyboard_1"], "sources")
+	check(log_[1].device_id == 4 and log_[1].source_index == 5, "device id")
+	release(pad(JOY_BUTTON_A, PAD_A))
+	check(not InputHarness.is_down(&"jump", &"gamepad_1"), "pad 1 up")
+	check(InputHarness.is_down(&"jump", &"gamepad_5") and InputHarness.is_down(&"jump"), "pad 5 still down")
+	release(pad(JOY_BUTTON_A, PAD_B))
+	release(key(KEY_SPACE))
+	check(phases(&"jump") == "DDDUUU", phases(&"jump"))
+
+
+func test_two_keys_one_action() -> void:
+	press(key(KEY_SPACE))
+	press(key(KEY_J))
+	release(key(KEY_SPACE))
+	check(phases(&"jump") == "D", "still held by J")
+	release(key(KEY_J))
+	check(phases(&"jump") == "DU", "one up")
+
+
+func test_os_echo_is_ignored() -> void:
+	press(key(KEY_SPACE))
+	var echo := key(KEY_SPACE)
+	echo.echo = true
+	press(echo)
+	release(key(KEY_SPACE))
+	check(phases(&"jump") == "DU", phases(&"jump"))
+
+
+func test_modifiers() -> void:
+	press(key(KEY_S, true))
+	release(key(KEY_S))  # Ctrl let go first.
+	press(key(KEY_S))
+	release(key(KEY_S))
+	check(phases(&"save") == "DU" and phases(&"plain_s") == "DU", "ctrl+s beats s")
+	check(log_[0].action == &"save", "order")
+	press(key(KEY_H, true))
+	check(phases(&"hold") == "D", "plain key works with a modifier held")
+	release(key(KEY_H))
+
+
+func test_wheel_is_a_tap() -> void:
+	press(mouse(MOUSE_BUTTON_WHEEL_DOWN))
+	release(mouse(MOUSE_BUTTON_WHEEL_DOWN))
+	press(mouse(MOUSE_BUTTON_WHEEL_DOWN))
+	check(phases(&"next") == "DUDU", phases(&"next"))
+
+
+func test_analog_hysteresis_and_dead_zone() -> void:
+	send(axis(JOY_AXIS_TRIGGER_RIGHT, 0.6))
+	send(axis(JOY_AXIS_TRIGGER_RIGHT, 0.47))
+	send(axis(JOY_AXIS_TRIGGER_RIGHT, 0.6))
+	check(phases(&"fire") == "D", "no flicker")
+	send(axis(JOY_AXIS_TRIGGER_RIGHT, 0.3))
+	check(phases(&"fire") == "DU", "released")
+	send(axis(JOY_AXIS_TRIGGER_RIGHT, 0.0))
+	send(axis(JOY_AXIS_LEFT_X, 0.15))
+	check(InputHarness.get_vector(&"move") == Vector2.ZERO, "dead zone")
+	send(axis(JOY_AXIS_LEFT_X, 1.0))
+	check(InputHarness.get_vector(&"move").is_equal_approx(Vector2.RIGHT), "full tilt")
+	press(key(KEY_D))
+	check(is_equal_approx(InputHarness.get_vector(&"move").length(), 1.0), "key and stick do not add up")
+	press(key(KEY_W))
+	check(is_equal_approx(InputHarness.get_vector(&"move", &"keyboard_1").length(), 1.0), "diagonal is not faster")
+	release(key(KEY_D))
+	release(key(KEY_W))
+	send(axis(JOY_AXIS_LEFT_X, 0.0))
+
+
+func test_delivery_choices() -> void:
+	var got := {"signal": [], "physics": [], "process": []}
+	var listener := InputHarness.action(&"jump")
+	listener.triggered.connect(func(e: HarnessEvent) -> void: got.signal.append(e))
+	listener.on_physics(func(e: HarnessEvent) -> void:
+		got.physics.append(e)
+		check(Engine.is_in_physics_frame(), "physics listener runs in the physics tick"))
+	listener.on_process(func(e: HarnessEvent) -> void:
+		got.process.append(e)
+		check(not Engine.is_in_physics_frame(), "process listener runs in the normal tick"))
+	press(key(KEY_SPACE))
+	release(key(KEY_SPACE))
+	check(got.signal.size() == 2 and got.physics.is_empty() and got.process.is_empty(), "only the signal is immediate")
+	for i in 4:
+		await get_tree().physics_frame
+		await get_tree().process_frame
+	check(got.physics == got.signal and got.process == got.signal, "all three get the same events")
+
+
+func test_freed_listener() -> void:
+	var node := Node.new()
+	InputHarness.action(&"jump").on_physics(node.set_meta.bind(1))
+	node.free()
+	press(key(KEY_SPACE))
+	release(key(KEY_SPACE))
+	for i in 3:
+		await get_tree().physics_frame
+	check(not InputHarness.action(&"jump")._physics.has_connections(), "dropped")
+
+
+func test_node_freed_before_delivery() -> void:
+	var got: Array[HarnessEvent] = []
+	var node := Catcher.new()
+	node.got = got
+	InputHarness.action(&"jump").on_physics(node.catch)
+	InputHarness.action(&"jump").on_physics(func(e: HarnessEvent) -> void: got.append(e))
+	press(key(KEY_SPACE))
+	node.free()
+	release(key(KEY_SPACE))
+	for i in 3:
+		await get_tree().physics_frame
+	check(got.size() == 2, "only the living listener hears: %d" % got.size())
+
+
+class Catcher extends Node:
+	var got: Array[HarnessEvent]
+	func catch(e: HarnessEvent) -> void:
+		got.append(e)
+	func no_event() -> void:
+		pass
+
+
+func test_methods_are_checked_when_wired() -> void:
+	var node := Catcher.new()
+	var listener := InputHarness.action(&"jump")
+	listener.on_physics(Callable(node, "missing"))
+	listener.on_physics(node.no_event)
+	check(not listener._physics.has_connections(), "bad methods are refused")
+	listener.on_physics(node.catch)
+	listener.on_physics(node.catch)
+	check(listener._physics.get_connections().size() == 1, "wired once")
+	listener.remove(node.catch)
+	check(not listener._physics.has_connections(), "removed")
+	node.free()
+
+
+func test_consume_in_each_tick() -> void:
+	InputHarness.action(&"fire")
+	press(mouse(MOUSE_BUTTON_LEFT))  # fire has no buffer.
+	release(mouse(MOUSE_BUTTON_LEFT))
+	var seen := 0
+	for i in 4:
+		await get_tree().physics_frame
+		if InputHarness.consume(&"fire"):
+			seen += 1
+	check(seen == 1, "physics saw %d" % seen)
+	press(mouse(MOUSE_BUTTON_LEFT))
+	release(mouse(MOUSE_BUTTON_LEFT))
+	seen = 0
+	for i in 4:
+		await get_tree().process_frame
+		if InputHarness.consume(&"fire"):
+			seen += 1
+	check(seen == 1, "process saw %d" % seen)
+
+
+func test_buffer() -> void:
+	press(key(KEY_SPACE))
+	wait(0.08)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	check(InputHarness.consume(&"jump"), "inside the buffer")
+	check(not InputHarness.consume(&"jump"), "only once")
+	release(key(KEY_SPACE))
+	press(key(KEY_SPACE))
+	wait(0.2)
+	for i in 3:
+		await get_tree().physics_frame
+	check(not InputHarness.consume(&"jump"), "expired")
+	release(key(KEY_SPACE))
+
+
+func test_cooldown() -> void:
+	press(key(KEY_C))
+	release(key(KEY_C))
+	press(key(KEY_C))
+	release(key(KEY_C))
+	check(phases(&"cool") == "DU", "second press ignored: " + phases(&"cool"))
+	wait(0.6)
+	press(key(KEY_C))
+	release(key(KEY_C))
+	check(phases(&"cool") == "DUDU", "accepted later")
+
+
+func test_time_scale_is_ignored() -> void:
+	for time_scale: float in [0.0, 0.5, 3.0]:
+		log_.clear()
+		Engine.time_scale = time_scale
+		press(key(KEY_H))
+		wait(1.05)
+		release(key(KEY_H))
+		check(phases(&"hold") == "DRRRRRRRU", "scale %s: %s" % [time_scale, phases(&"hold")])
+		check(is_equal_approx(log_[-1].held_time, 1.05), "held time is real")
+
+
+func test_retriggers_come_from_process() -> void:
+	var in_physics := [0]
+	InputHarness.action(&"hold").triggered.connect(func(_e: HarnessEvent) -> void:
+		if Engine.is_in_physics_frame():
+			in_physics[0] += 1)
+	var ticker := Ticker.new()
+	ticker.tests = self
+	add_child(ticker)
+	press(key(KEY_H))
+	while log_.size() < 12:
+		await get_tree().process_frame
+	ticker.free()
+	release(key(KEY_H))
+	check(in_physics[0] == 0, "%d events from the physics tick" % in_physics[0])
+
+
+class Ticker extends Node:
+	var tests: Node
+	func _physics_process(_delta: float) -> void:
+		tests.now += 50_000
+
+
+func test_pause_changes_nothing() -> void:
+	var physics := [0]
+	InputHarness.action(&"hold").on_physics(func(_e: HarnessEvent) -> void: physics[0] += 1)
+	press(key(KEY_H))
+	get_tree().paused = true
+	wait(0.55)
+	release(key(KEY_H))
+	check(phases(&"hold") == "DRRU", "held into a pause: " + phases(&"hold"))
+	press(key(KEY_SPACE))
+	wait(0.05)
+	check(InputHarness.is_down(&"jump") and InputHarness.consume(&"jump"), "pressed while paused")
+	release(key(KEY_SPACE))
+	send(axis(JOY_AXIS_LEFT_X, 1.0))
+	check(InputHarness.get_vector(&"move").is_equal_approx(Vector2.RIGHT), "stick while paused")
+	send(axis(JOY_AXIS_LEFT_X, 0.0))
+	for i in 3:
+		await get_tree().physics_frame
+	check(physics[0] == 4, "physics listeners still hear: %d" % physics[0])
+
+
+func test_nothing_sticks() -> void:
+	press(key(KEY_H))
+	press(pad(JOY_BUTTON_A))
+	InputHarness.notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+	check(phases(&"hold") == "DU" and log_[-1].cancelled, "focus lost")
+	release(key(KEY_H))
+	release(pad(JOY_BUTTON_A))
+	log_.clear()
+	press(pad(JOY_BUTTON_A, PAD_B))
+	Input.joy_connection_changed.emit(PAD_B, false)
+	check(phases(&"jump") == "DU" and log_[-1].cancelled, "unplugged")
+	log_.clear()
+	press(key(KEY_H))
+	InputHarness.set_context(&"gameplay", false)
+	check(phases(&"hold") == "DU" and log_[-1].cancelled, "context off")
+	InputHarness.set_context(&"gameplay", true)
+	release(key(KEY_H))
+	check(phases(&"hold") == "DU", "exactly one up")
+	log_.clear()
+	press(key(KEY_H))
+	InputHarness.load_config(_config(), "")
+	check(phases(&"hold") == "DU" and log_[-1].cancelled, "config changed")
+	press(key(KEY_H))
+	check(phases(&"hold") == "DUD", "listeners survive a new config")
+	release(key(KEY_H))
+
+
+func test_consumed_release_does_not_stick() -> void:
+	var eater := Eater.new()
+	add_child(eater)
+	press(key(KEY_H))
+	eater.eat = true
+	release(key(KEY_H))
+	check(phases(&"hold") == "DU", "release seen: " + phases(&"hold"))
+	press(key(KEY_H))
+	check(phases(&"hold") == "DU", "a press used by something else is ignored")
+	press(key(KEY_U))
+	check(phases(&"ui") == "D", "ignore_ui")
+	release(key(KEY_H))
+	release(key(KEY_U))
+	eater.free()
+
+
+class Eater extends Node:
+	var eat := false
+	func _input(_event: InputEvent) -> void:
+		if eat:
+			get_viewport().set_input_as_handled()
+
+
+func test_scheme() -> void:
+	InputHarness.set_scheme(HarnessConfig.Scheme.GAMEPAD)
+	press(key(KEY_SPACE))
+	press(pad(JOY_BUTTON_A))
+	check(log_.size() == 1 and log_[0].source == &"gamepad_1", "keyboard ignored")
+	release(key(KEY_SPACE))
+	release(pad(JOY_BUTTON_A))
+
+
+func test_look_matches() -> void:
+	var probe := LookProbe.new()
+	add_child(probe)
+	for i in 2:
+		var motion := InputEventMouseMotion.new()
+		motion.screen_relative = Vector2(30, 0)
+		send(motion)
+	for i in 6:
+		await get_tree().physics_frame
+		await get_tree().process_frame
+	check(probe.physics.is_equal_approx(Vector2(6, 0)), "mouse in physics %s" % probe.physics)
+	check(probe.process.is_equal_approx(Vector2(6, 0)), "mouse in process %s" % probe.process)
+	probe.free()
+	send(axis(JOY_AXIS_RIGHT_X, 1.0))
+	await get_tree().physics_frame
+	check(is_equal_approx(InputHarness.get_look(&"look").x, 180.0 / Engine.physics_ticks_per_second), "stick rate")
+	send(axis(JOY_AXIS_RIGHT_X, 0.0))
+
+
+class LookProbe extends Node:
+	var physics := Vector2.ZERO
+	var process := Vector2.ZERO
+	func _physics_process(_delta: float) -> void:
+		physics += InputHarness.get_look(&"look")
+	func _process(_delta: float) -> void:
+		process += InputHarness.get_look(&"look")
+
+
+func test_reentrant_listener_keeps_order() -> void:
+	InputHarness.action(&"jump").triggered.connect(func(e: HarnessEvent) -> void:
+		if e.phase == HarnessEvent.Phase.DOWN:
+			InputHarness.inject(&"cool", true)
+			InputHarness.inject(&"cool", false))
+	press(key(KEY_SPACE))
+	release(key(KEY_SPACE))
+	check(log_.map(func(e: HarnessEvent) -> String: return String(e.action) + "DRU"[e.phase])
+		== ["jumpD", "coolD", "coolU", "jumpU"], "order")
+
+
+func test_rebind_save_and_load() -> void:
+	var path := "user://test_bindings.json"
+	var got: Array[HarnessRebind] = []
+	var on_capture := func(r: HarnessRebind) -> void: got.append(r)
+	InputHarness.rebind_captured.connect(on_capture)
+	var jump := InputHarness.get_bindings(&"gameplay")[5]
+	InputHarness.start_rebind(&"gameplay", jump)
+	press(key(KEY_H))
+	check(got.size() == 1 and got[0].conflicts.size() == 1, "conflict found")
+	check(log_.is_empty(), "the captured press does nothing else")
+	release(key(KEY_H))
+	InputHarness.apply_rebind(got[0])
+	press(key(KEY_H))
+	release(key(KEY_H))
+	press(key(KEY_SPACE))
+	release(key(KEY_SPACE))
+	check(phases(&"jump") == "DU" and phases(&"hold") == "DU", "swapped")
+	check(log_[0].action == &"jump", "H now jumps")
+	check(InputHarness.save_bindings(path) == OK, "saved")
+	InputHarness.reset_bindings()
+	log_.clear()
+	press(key(KEY_SPACE))
+	release(key(KEY_SPACE))
+	check(phases(&"jump") == "DU", "reset")
+	check(InputHarness.load_config(_config(), path), "loaded")
+	log_.clear()
+	press(key(KEY_H))
+	release(key(KEY_H))
+	check(phases(&"jump") == "DU", "saved binding applied")
+	InputHarness.start_rebind(&"gameplay", InputHarness.get_bindings(&"gameplay")[5])
+	press(key(KEY_ESCAPE))
+	check(got.size() == 2 and got[1] == null, "escape cancels")
+	for junk: String in ["{", "[]", '{"bindings":[1,{"context":"gameplay","binding":"jump/whole/keyboard_mouse/1","input":{"type":"key","physical":"x"}}]}']:
+		var file := FileAccess.open(path, FileAccess.WRITE)
+		file.store_string(junk)
+		file.close()
+		check(InputHarness.load_config(_config(), path), "survives a damaged file")
+	DirAccess.remove_absolute(path)
+	InputHarness.rebind_captured.disconnect(on_capture)
+
+
+func test_bad_config_is_refused() -> void:
+	var bad := _config()
+	bad.contexts[0].bindings[0].action = &"nope"
+	bad.starting_contexts = [&"missing"]
+	check(bad.validate().size() == 2, "problems %s" % [bad.validate()])
+	var before := InputHarness.config
+	check(not InputHarness.load_config(bad, "") and InputHarness.config == before, "kept the old config")
+
+
+func test_default_config() -> void:
+	var c: HarnessConfig = load("res://addons/input_harness/default_config.tres")
+	check(c.validate().is_empty(), "valid")

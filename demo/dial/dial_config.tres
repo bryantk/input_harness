@@ -1,0 +1,196 @@
+[gd_resource type="Resource" script_class="HarnessConfig" format=3]
+
+[ext_resource type="Script" path="res://addons/input_harness/harness_action.gd" id="1_hqiuc"]
+[ext_resource type="Script" path="res://addons/input_harness/harness_context.gd" id="2_uxbmh"]
+[ext_resource type="Script" path="res://addons/input_harness/harness_binding.gd" id="3_jsomv"]
+[ext_resource type="Script" path="res://addons/input_harness/harness_config.gd" id="4_ka28m"]
+
+[sub_resource type="Resource" id="Resource_dn7vs"]
+resource_name = "dial_up"
+script = ExtResource("1_hqiuc")
+name = &"dial_up"
+retrigger_enabled = true
+press_threshold = 0.7
+release_threshold = 0.5
+
+[sub_resource type="Resource" id="Resource_1jicq"]
+resource_name = "dial_right"
+script = ExtResource("1_hqiuc")
+name = &"dial_right"
+retrigger_enabled = true
+press_threshold = 0.7
+release_threshold = 0.5
+
+[sub_resource type="Resource" id="Resource_41res"]
+resource_name = "dial_down"
+script = ExtResource("1_hqiuc")
+name = &"dial_down"
+retrigger_enabled = true
+press_threshold = 0.7
+release_threshold = 0.5
+
+[sub_resource type="Resource" id="Resource_y7cmd"]
+resource_name = "dial_left"
+script = ExtResource("1_hqiuc")
+name = &"dial_left"
+retrigger_enabled = true
+press_threshold = 0.7
+release_threshold = 0.5
+
+[sub_resource type="InputEventKey" id="InputEventKey_1m7hr"]
+physical_keycode = 4194320
+
+[sub_resource type="Resource" id="Resource_lg62l"]
+resource_name = "dial_up"
+script = ExtResource("3_jsomv")
+action = &"dial_up"
+event = SubResource("InputEventKey_1m7hr")
+
+[sub_resource type="InputEventKey" id="InputEventKey_grmwd"]
+physical_keycode = 87
+
+[sub_resource type="Resource" id="Resource_lguky"]
+resource_name = "dial_up"
+script = ExtResource("3_jsomv")
+action = &"dial_up"
+event = SubResource("InputEventKey_grmwd")
+
+[sub_resource type="InputEventJoypadButton" id="InputEventJoypadButton_aer2n"]
+button_index = 11
+
+[sub_resource type="Resource" id="Resource_m34wm"]
+resource_name = "dial_up"
+script = ExtResource("3_jsomv")
+action = &"dial_up"
+event = SubResource("InputEventJoypadButton_aer2n")
+
+[sub_resource type="InputEventJoypadMotion" id="InputEventJoypadMotion_qt3om"]
+axis = 1
+axis_value = -1.0
+
+[sub_resource type="Resource" id="Resource_eftvm"]
+resource_name = "dial_up"
+script = ExtResource("3_jsomv")
+action = &"dial_up"
+event = SubResource("InputEventJoypadMotion_qt3om")
+
+[sub_resource type="InputEventKey" id="InputEventKey_2p5lk"]
+physical_keycode = 4194321
+
+[sub_resource type="Resource" id="Resource_bfjhg"]
+resource_name = "dial_right"
+script = ExtResource("3_jsomv")
+action = &"dial_right"
+event = SubResource("InputEventKey_2p5lk")
+
+[sub_resource type="InputEventKey" id="InputEventKey_vuykf"]
+physical_keycode = 68
+
+[sub_resource type="Resource" id="Resource_pjs5u"]
+resource_name = "dial_right"
+script = ExtResource("3_jsomv")
+action = &"dial_right"
+event = SubResource("InputEventKey_vuykf")
+
+[sub_resource type="InputEventJoypadButton" id="InputEventJoypadButton_ku1bb"]
+button_index = 14
+
+[sub_resource type="Resource" id="Resource_5fx4g"]
+resource_name = "dial_right"
+script = ExtResource("3_jsomv")
+action = &"dial_right"
+event = SubResource("InputEventJoypadButton_ku1bb")
+
+[sub_resource type="InputEventJoypadMotion" id="InputEventJoypadMotion_ajiht"]
+axis_value = 1.0
+
+[sub_resource type="Resource" id="Resource_qdll2"]
+resource_name = "dial_right"
+script = ExtResource("3_jsomv")
+action = &"dial_right"
+event = SubResource("InputEventJoypadMotion_ajiht")
+
+[sub_resource type="InputEventKey" id="InputEventKey_g44l1"]
+physical_keycode = 4194322
+
+[sub_resource type="Resource" id="Resource_q8ixd"]
+resource_name = "dial_down"
+script = ExtResource("3_jsomv")
+action = &"dial_down"
+event = SubResource("InputEventKey_g44l1")
+
+[sub_resource type="InputEventKey" id="InputEventKey_yjvy5"]
+physical_keycode = 83
+
+[sub_resource type="Resource" id="Resource_icn15"]
+resource_name = "dial_down"
+script = ExtResource("3_jsomv")
+action = &"dial_down"
+event = SubResource("InputEventKey_yjvy5")
+
+[sub_resource type="InputEventJoypadButton" id="InputEventJoypadButton_4spim"]
+button_index = 12
+
+[sub_resource type="Resource" id="Resource_htjxr"]
+resource_name = "dial_down"
+script = ExtResource("3_jsomv")
+action = &"dial_down"
+event = SubResource("InputEventJoypadButton_4spim")
+
+[sub_resource type="InputEventJoypadMotion" id="InputEventJoypadMotion_jpy2f"]
+axis = 1
+axis_value = 1.0
+
+[sub_resource type="Resource" id="Resource_7wnh2"]
+resource_name = "dial_down"
+script = ExtResource("3_jsomv")
+action = &"dial_down"
+event = SubResource("InputEventJoypadMotion_jpy2f")
+
+[sub_resource type="InputEventKey" id="InputEventKey_1hssh"]
+physical_keycode = 4194319
+
+[sub_resource type="Resource" id="Resource_4onsb"]
+resource_name = "dial_left"
+script = ExtResource("3_jsomv")
+action = &"dial_left"
+event = SubResource("InputEventKey_1hssh")
+
+[sub_resource type="InputEventKey" id="InputEventKey_scgpk"]
+physical_keycode = 65
+
+[sub_resource type="Resource" id="Resource_svsme"]
+resource_name = "dial_left"
+script = ExtResource("3_jsomv")
+action = &"dial_left"
+event = SubResource("InputEventKey_scgpk")
+
+[sub_resource type="InputEventJoypadButton" id="InputEventJoypadButton_g67hf"]
+button_index = 13
+
+[sub_resource type="Resource" id="Resource_7t538"]
+resource_name = "dial_left"
+script = ExtResource("3_jsomv")
+action = &"dial_left"
+event = SubResource("InputEventJoypadButton_g67hf")
+
+[sub_resource type="InputEventJoypadMotion" id="InputEventJoypadMotion_ka461"]
+axis_value = -1.0
+
+[sub_resource type="Resource" id="Resource_ypxk6"]
+resource_name = "dial_left"
+script = ExtResource("3_jsomv")
+action = &"dial_left"
+event = SubResource("InputEventJoypadMotion_ka461")
+
+[sub_resource type="Resource" id="Resource_24e15"]
+resource_name = "dial"
+script = ExtResource("2_uxbmh")
+name = &"dial"
+bindings = Array[ExtResource("3_jsomv")]([SubResource("Resource_lg62l"), SubResource("Resource_lguky"), SubResource("Resource_m34wm"), SubResource("Resource_eftvm"), SubResource("Resource_bfjhg"), SubResource("Resource_pjs5u"), SubResource("Resource_5fx4g"), SubResource("Resource_qdll2"), SubResource("Resource_q8ixd"), SubResource("Resource_icn15"), SubResource("Resource_htjxr"), SubResource("Resource_7wnh2"), SubResource("Resource_4onsb"), SubResource("Resource_svsme"), SubResource("Resource_7t538"), SubResource("Resource_ypxk6")])
+
+[resource]
+script = ExtResource("4_ka28m")
+actions = Array[ExtResource("1_hqiuc")]([SubResource("Resource_dn7vs"), SubResource("Resource_1jicq"), SubResource("Resource_41res"), SubResource("Resource_y7cmd")])
+contexts = Array[ExtResource("2_uxbmh")]([SubResource("Resource_24e15")])
+starting_contexts = Array[StringName]([&"dial"])

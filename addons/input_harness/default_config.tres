@@ -1,0 +1,347 @@
+[gd_resource type="Resource" script_class="HarnessConfig" format=3]
+
+[ext_resource type="Script" path="res://addons/input_harness/harness_action.gd" id="1_sro5x"]
+[ext_resource type="Script" path="res://addons/input_harness/harness_context.gd" id="2_grtxr"]
+[ext_resource type="Script" path="res://addons/input_harness/harness_binding.gd" id="3_3sfhq"]
+[ext_resource type="Script" path="res://addons/input_harness/harness_config.gd" id="4_rbj7q"]
+
+[sub_resource type="Resource" id="Resource_xq2s4"]
+resource_name = "move"
+script = ExtResource("1_sro5x")
+name = &"move"
+kind = 2
+
+[sub_resource type="Resource" id="Resource_ipk1s"]
+resource_name = "look"
+script = ExtResource("1_sro5x")
+name = &"look"
+kind = 2
+
+[sub_resource type="Resource" id="Resource_mwi4m"]
+resource_name = "jump"
+script = ExtResource("1_sro5x")
+name = &"jump"
+buffer_time = 0.1
+
+[sub_resource type="Resource" id="Resource_ncuid"]
+resource_name = "fire"
+script = ExtResource("1_sro5x")
+name = &"fire"
+retrigger_enabled = true
+
+[sub_resource type="Resource" id="Resource_12ena"]
+resource_name = "next_item"
+script = ExtResource("1_sro5x")
+name = &"next_item"
+
+[sub_resource type="Resource" id="Resource_u7f0a"]
+resource_name = "pause"
+script = ExtResource("1_sro5x")
+name = &"pause"
+
+[sub_resource type="Resource" id="Resource_00jil"]
+resource_name = "menu_up"
+script = ExtResource("1_sro5x")
+name = &"menu_up"
+retrigger_enabled = true
+
+[sub_resource type="Resource" id="Resource_0smjk"]
+resource_name = "menu_down"
+script = ExtResource("1_sro5x")
+name = &"menu_down"
+retrigger_enabled = true
+
+[sub_resource type="Resource" id="Resource_24v24"]
+resource_name = "menu_left"
+script = ExtResource("1_sro5x")
+name = &"menu_left"
+retrigger_enabled = true
+
+[sub_resource type="Resource" id="Resource_4a5sk"]
+resource_name = "menu_right"
+script = ExtResource("1_sro5x")
+name = &"menu_right"
+retrigger_enabled = true
+
+[sub_resource type="Resource" id="Resource_15hdc"]
+resource_name = "menu_accept"
+script = ExtResource("1_sro5x")
+name = &"menu_accept"
+
+[sub_resource type="Resource" id="Resource_y78a2"]
+resource_name = "menu_back"
+script = ExtResource("1_sro5x")
+name = &"menu_back"
+
+[sub_resource type="InputEventKey" id="InputEventKey_iykp1"]
+physical_keycode = 87
+
+[sub_resource type="Resource" id="Resource_12wtp"]
+resource_name = "move"
+script = ExtResource("3_3sfhq")
+action = &"move"
+event = SubResource("InputEventKey_iykp1")
+part = 3
+
+[sub_resource type="InputEventKey" id="InputEventKey_3faay"]
+physical_keycode = 83
+
+[sub_resource type="Resource" id="Resource_1f6kb"]
+resource_name = "move"
+script = ExtResource("3_3sfhq")
+action = &"move"
+event = SubResource("InputEventKey_3faay")
+part = 4
+
+[sub_resource type="InputEventKey" id="InputEventKey_6ndj5"]
+physical_keycode = 65
+
+[sub_resource type="Resource" id="Resource_4jatk"]
+resource_name = "move"
+script = ExtResource("3_3sfhq")
+action = &"move"
+event = SubResource("InputEventKey_6ndj5")
+part = 1
+
+[sub_resource type="InputEventKey" id="InputEventKey_ubftq"]
+physical_keycode = 68
+
+[sub_resource type="Resource" id="Resource_lqfpd"]
+resource_name = "move"
+script = ExtResource("3_3sfhq")
+action = &"move"
+event = SubResource("InputEventKey_ubftq")
+part = 2
+
+[sub_resource type="Resource" id="Resource_bfdps"]
+resource_name = "move"
+script = ExtResource("3_3sfhq")
+action = &"move"
+type = 1
+
+[sub_resource type="Resource" id="Resource_kvjsd"]
+resource_name = "look"
+script = ExtResource("3_3sfhq")
+action = &"look"
+type = 3
+
+[sub_resource type="Resource" id="Resource_jg4uc"]
+resource_name = "look"
+script = ExtResource("3_3sfhq")
+action = &"look"
+type = 2
+
+[sub_resource type="InputEventKey" id="InputEventKey_tek3p"]
+physical_keycode = 32
+
+[sub_resource type="Resource" id="Resource_82lb3"]
+resource_name = "jump"
+script = ExtResource("3_3sfhq")
+action = &"jump"
+event = SubResource("InputEventKey_tek3p")
+
+[sub_resource type="InputEventJoypadButton" id="InputEventJoypadButton_ejn34"]
+
+[sub_resource type="Resource" id="Resource_mgkwt"]
+resource_name = "jump"
+script = ExtResource("3_3sfhq")
+action = &"jump"
+event = SubResource("InputEventJoypadButton_ejn34")
+
+[sub_resource type="InputEventMouseButton" id="InputEventMouseButton_c1mby"]
+button_index = 1
+
+[sub_resource type="Resource" id="Resource_aygp5"]
+resource_name = "fire"
+script = ExtResource("3_3sfhq")
+action = &"fire"
+event = SubResource("InputEventMouseButton_c1mby")
+
+[sub_resource type="InputEventJoypadMotion" id="InputEventJoypadMotion_wjs5a"]
+axis = 5
+axis_value = 1.0
+
+[sub_resource type="Resource" id="Resource_lllgx"]
+resource_name = "fire"
+script = ExtResource("3_3sfhq")
+action = &"fire"
+event = SubResource("InputEventJoypadMotion_wjs5a")
+
+[sub_resource type="InputEventMouseButton" id="InputEventMouseButton_enuh5"]
+button_index = 5
+
+[sub_resource type="Resource" id="Resource_h3shn"]
+resource_name = "next_item"
+script = ExtResource("3_3sfhq")
+action = &"next_item"
+event = SubResource("InputEventMouseButton_enuh5")
+
+[sub_resource type="InputEventJoypadButton" id="InputEventJoypadButton_x4cy0"]
+button_index = 10
+
+[sub_resource type="Resource" id="Resource_ke3si"]
+resource_name = "next_item"
+script = ExtResource("3_3sfhq")
+action = &"next_item"
+event = SubResource("InputEventJoypadButton_x4cy0")
+
+[sub_resource type="InputEventKey" id="InputEventKey_4rh8u"]
+physical_keycode = 4194305
+
+[sub_resource type="Resource" id="Resource_87sxw"]
+resource_name = "pause"
+script = ExtResource("3_3sfhq")
+action = &"pause"
+event = SubResource("InputEventKey_4rh8u")
+
+[sub_resource type="InputEventJoypadButton" id="InputEventJoypadButton_7e0c4"]
+button_index = 6
+
+[sub_resource type="Resource" id="Resource_78m1t"]
+resource_name = "pause"
+script = ExtResource("3_3sfhq")
+action = &"pause"
+event = SubResource("InputEventJoypadButton_7e0c4")
+
+[sub_resource type="Resource" id="Resource_2s3iu"]
+resource_name = "gameplay"
+script = ExtResource("2_grtxr")
+name = &"gameplay"
+bindings = Array[ExtResource("3_3sfhq")]([SubResource("Resource_12wtp"), SubResource("Resource_1f6kb"), SubResource("Resource_4jatk"), SubResource("Resource_lqfpd"), SubResource("Resource_bfdps"), SubResource("Resource_kvjsd"), SubResource("Resource_jg4uc"), SubResource("Resource_82lb3"), SubResource("Resource_mgkwt"), SubResource("Resource_aygp5"), SubResource("Resource_lllgx"), SubResource("Resource_h3shn"), SubResource("Resource_ke3si"), SubResource("Resource_87sxw"), SubResource("Resource_78m1t")])
+
+[sub_resource type="InputEventKey" id="InputEventKey_uppm5"]
+physical_keycode = 4194320
+
+[sub_resource type="Resource" id="Resource_t5q3q"]
+resource_name = "menu_up"
+script = ExtResource("3_3sfhq")
+action = &"menu_up"
+event = SubResource("InputEventKey_uppm5")
+
+[sub_resource type="InputEventKey" id="InputEventKey_72gna"]
+physical_keycode = 4194322
+
+[sub_resource type="Resource" id="Resource_fr50o"]
+resource_name = "menu_down"
+script = ExtResource("3_3sfhq")
+action = &"menu_down"
+event = SubResource("InputEventKey_72gna")
+
+[sub_resource type="InputEventKey" id="InputEventKey_sx5af"]
+physical_keycode = 4194319
+
+[sub_resource type="Resource" id="Resource_n8ghv"]
+resource_name = "menu_left"
+script = ExtResource("3_3sfhq")
+action = &"menu_left"
+event = SubResource("InputEventKey_sx5af")
+
+[sub_resource type="InputEventKey" id="InputEventKey_l1boj"]
+physical_keycode = 4194321
+
+[sub_resource type="Resource" id="Resource_76leq"]
+resource_name = "menu_right"
+script = ExtResource("3_3sfhq")
+action = &"menu_right"
+event = SubResource("InputEventKey_l1boj")
+
+[sub_resource type="InputEventJoypadButton" id="InputEventJoypadButton_nhm54"]
+button_index = 11
+
+[sub_resource type="Resource" id="Resource_ra8md"]
+resource_name = "menu_up"
+script = ExtResource("3_3sfhq")
+action = &"menu_up"
+event = SubResource("InputEventJoypadButton_nhm54")
+
+[sub_resource type="InputEventJoypadButton" id="InputEventJoypadButton_lnbcr"]
+button_index = 12
+
+[sub_resource type="Resource" id="Resource_mrm3c"]
+resource_name = "menu_down"
+script = ExtResource("3_3sfhq")
+action = &"menu_down"
+event = SubResource("InputEventJoypadButton_lnbcr")
+
+[sub_resource type="InputEventJoypadButton" id="InputEventJoypadButton_d4y3s"]
+button_index = 13
+
+[sub_resource type="Resource" id="Resource_xpxgc"]
+resource_name = "menu_left"
+script = ExtResource("3_3sfhq")
+action = &"menu_left"
+event = SubResource("InputEventJoypadButton_d4y3s")
+
+[sub_resource type="InputEventJoypadButton" id="InputEventJoypadButton_nvg12"]
+button_index = 14
+
+[sub_resource type="Resource" id="Resource_te85u"]
+resource_name = "menu_right"
+script = ExtResource("3_3sfhq")
+action = &"menu_right"
+event = SubResource("InputEventJoypadButton_nvg12")
+
+[sub_resource type="InputEventKey" id="InputEventKey_2rm0o"]
+physical_keycode = 4194309
+
+[sub_resource type="Resource" id="Resource_8qnc2"]
+resource_name = "menu_accept"
+script = ExtResource("3_3sfhq")
+action = &"menu_accept"
+event = SubResource("InputEventKey_2rm0o")
+
+[sub_resource type="InputEventJoypadButton" id="InputEventJoypadButton_wqvxm"]
+
+[sub_resource type="Resource" id="Resource_gciu0"]
+resource_name = "menu_accept"
+script = ExtResource("3_3sfhq")
+action = &"menu_accept"
+event = SubResource("InputEventJoypadButton_wqvxm")
+
+[sub_resource type="InputEventKey" id="InputEventKey_xfff5"]
+physical_keycode = 4194308
+
+[sub_resource type="Resource" id="Resource_0c3wq"]
+resource_name = "menu_back"
+script = ExtResource("3_3sfhq")
+action = &"menu_back"
+event = SubResource("InputEventKey_xfff5")
+
+[sub_resource type="InputEventJoypadButton" id="InputEventJoypadButton_whoc1"]
+button_index = 1
+
+[sub_resource type="Resource" id="Resource_ou0iu"]
+resource_name = "menu_back"
+script = ExtResource("3_3sfhq")
+action = &"menu_back"
+event = SubResource("InputEventJoypadButton_whoc1")
+
+[sub_resource type="InputEventKey" id="InputEventKey_cg7g1"]
+physical_keycode = 4194305
+
+[sub_resource type="Resource" id="Resource_qoybv"]
+resource_name = "pause"
+script = ExtResource("3_3sfhq")
+action = &"pause"
+event = SubResource("InputEventKey_cg7g1")
+
+[sub_resource type="InputEventJoypadButton" id="InputEventJoypadButton_xc81j"]
+button_index = 6
+
+[sub_resource type="Resource" id="Resource_ghi6x"]
+resource_name = "pause"
+script = ExtResource("3_3sfhq")
+action = &"pause"
+event = SubResource("InputEventJoypadButton_xc81j")
+
+[sub_resource type="Resource" id="Resource_nc5ev"]
+resource_name = "menu"
+script = ExtResource("2_grtxr")
+name = &"menu"
+bindings = Array[ExtResource("3_3sfhq")]([SubResource("Resource_t5q3q"), SubResource("Resource_fr50o"), SubResource("Resource_n8ghv"), SubResource("Resource_76leq"), SubResource("Resource_ra8md"), SubResource("Resource_mrm3c"), SubResource("Resource_xpxgc"), SubResource("Resource_te85u"), SubResource("Resource_8qnc2"), SubResource("Resource_gciu0"), SubResource("Resource_0c3wq"), SubResource("Resource_ou0iu"), SubResource("Resource_qoybv"), SubResource("Resource_ghi6x")])
+
+[resource]
+script = ExtResource("4_rbj7q")
+actions = Array[ExtResource("1_sro5x")]([SubResource("Resource_xq2s4"), SubResource("Resource_ipk1s"), SubResource("Resource_mwi4m"), SubResource("Resource_ncuid"), SubResource("Resource_12ena"), SubResource("Resource_u7f0a"), SubResource("Resource_00jil"), SubResource("Resource_0smjk"), SubResource("Resource_24v24"), SubResource("Resource_4a5sk"), SubResource("Resource_15hdc"), SubResource("Resource_y78a2")])
+contexts = Array[ExtResource("2_grtxr")]([SubResource("Resource_2s3iu"), SubResource("Resource_nc5ev")])
+starting_contexts = Array[StringName]([&"gameplay"])

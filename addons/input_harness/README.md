@@ -1,0 +1,53 @@
+# Input Harness
+
+Turns raw Godot input into named action events that look the same whatever device they came from. Godot 4.8, GDScript only.
+
+## Install
+
+1. Copy `addons/input_harness/` into your project.
+2. Turn on **Input Harness** in Project Settings > Plugins. This adds the `InputHarness` autoload.
+3. Copy `default_config.tres` into your own folders, such as `res://input/harness_config.tres`, and edit it in the inspector.
+4. Set **Project Settings > Input Harness > Config Path** to your copy. With no path set, the default config is used.
+
+## Listen
+
+The component chooses when it hears about input.
+
+```gdscript
+func _ready() -> void:
+	InputHarness.action(&"pause").triggered.connect(_on_pause)  # As soon as it happens
+	InputHarness.action(&"fire").on_physics(_on_fire)           # Next physics tick
+	InputHarness.action(&"zoom").on_process(_on_zoom)           # Next rendered frame
+
+func _on_fire(event: HarnessEvent) -> void:
+	match event.phase:
+		HarnessEvent.Phase.DOWN: start_charge()
+		HarnessEvent.Phase.RETRIGGER: add_charge(event.count)
+		HarnessEvent.Phase.UP: release_charge(event.held_time)
+```
+
+The harness does all its work in `_process`, in real time. `on_physics` only holds an event until the next physics tick. Repeats, held time and look ignore `Engine.time_scale`, so a component that should slow down applies the time scale itself.
+
+Or read state in either tick: `is_down()`, `get_retrigger_count()`, `get_strength()`, `get_axis()`, `get_vector()`, `get_look()` and `consume()`.
+
+## Sources
+
+Every event has a `source`, such as `&"keyboard_1"`, `&"mouse_1"` or `&"gamepad_5"`. Each source holds an action separately, with its own count and its own up. State calls take an optional source: `InputHarness.is_down(&"jump", &"gamepad_2")`.
+
+Godot 4.8 reports every keyboard as one device and every mouse as one device, so they arrive as `keyboard_1` and `mouse_1`. Gamepads are told apart.
+
+## Inject
+
+```gdscript
+InputHarness.inject(&"jump", true)                          # Press
+InputHarness.inject(&"jump", false)                         # Release
+InputHarness.inject(&"move", Vector2.RIGHT, &"injected_2")  # Any source name
+```
+
+## Contexts, pausing and rebinding
+
+- `set_context(&"menu", true)` switches a group of bindings on or off. All active contexts work together.
+- Input is read as normal while the scene tree is paused. Godot still calls signal methods on paused nodes, so a component that should stop starts its method with `if not can_process(): return`.
+- For a settings menu, call `start_rebind(context, binding)` with a binding from `get_bindings(context)`, wait for `rebind_captured`, then call `apply_rebind(result)` and `save_bindings()`.
+
+Treat events as read-only: every listener gets the same object.

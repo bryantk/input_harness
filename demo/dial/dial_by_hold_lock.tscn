@@ -1,0 +1,32 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://demo/dial/dial_view.gd" id="1"]
+[ext_resource type="Script" path="res://addons/directional_remap/radial_stepper.gd" id="2"]
+[ext_resource type="Script" path="res://demo/dial/dial_by_hold_lock.gd" id="3"]
+[ext_resource type="Script" path="res://addons/hold_lock/hold_lock.gd" id="4"]
+
+[node name="DialByHoldLock" type="Control" node_paths=PackedStringArray("stepper")]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_filter = 2
+script = ExtResource("1")
+stepper = NodePath("RadialStepper")
+title = "Through HoldLock"
+
+[node name="Input" type="Node" parent="." node_paths=PackedStringArray("stepper", "hold_lock")]
+script = ExtResource("3")
+stepper = NodePath("../RadialStepper")
+hold_lock = NodePath("../HoldLock")
+
+[node name="RadialStepper" type="Node" parent="."]
+script = ExtResource("2")
+step_time = 0.25
+max_wait = 0.3
+
+[node name="HoldLock" type="Node" parent="."]
+script = ExtResource("4")
+actions = Array[StringName]([&"dial_up", &"dial_right", &"dial_down", &"dial_left"])

@@ -1,0 +1,15 @@
+config_version=5
+
+[application]
+
+config/name="Input Harness Lab"
+run/main_scene="res://demo/demo.tscn"
+config/features=PackedStringArray("4.8")
+
+[autoload]
+
+InputHarness="*res://addons/input_harness/input_harness.gd"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/input_harness/plugin.cfg")

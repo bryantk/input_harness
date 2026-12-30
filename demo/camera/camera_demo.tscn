@@ -1,0 +1,122 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://demo/camera/camera_demo.gd" id="1_iyfop"]
+[ext_resource type="Script" path="res://demo/camera/camera_mover.gd" id="2_ij1g7"]
+[ext_resource type="Script" path="res://addons/hold_lock/hold_lock.gd" id="3_o0ame"]
+
+[sub_resource type="Environment" id="Environment_i7l00"]
+background_mode = 1
+background_color = Color(0.14901961, 0.19215687, 0.23921569, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.56078434, 0.6392157, 0.72156864, 1)
+ambient_light_energy = 0.6
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_iycu1"]
+albedo_color = Color(0.3019608, 0.3764706, 0.4392157, 1)
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_0lcxr"]
+size = Vector2(20, 20)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_r7gp3"]
+albedo_color = Color(1, 0.78431374, 0.34117648, 1)
+
+[sub_resource type="CapsuleMesh" id="CapsuleMesh_f7krs"]
+radius = 0.4
+height = 1.6
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_yqckk"]
+albedo_color = Color(0.14901961, 0.19215687, 0.23921569, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_wl5cd"]
+size = Vector3(0.25, 0.25, 0.6)
+
+[node name="CameraDemo" type="Node3D" unique_id=1025697191]
+script = ExtResource("1_iyfop")
+
+[node name="World" type="WorldEnvironment" parent="." unique_id=449332633]
+environment = SubResource("Environment_i7l00")
+
+[node name="Sun" type="DirectionalLight3D" parent="." unique_id=911559364]
+transform = Transform3D(0.81915206, -0.46984634, 0.32898995, 0, 0.57357645, 0.81915206, -0.57357645, -0.6710101, 0.46984634, 0, 0, 0)
+shadow_enabled = true
+
+[node name="Floor" type="MeshInstance3D" parent="." unique_id=791807166]
+material_override = SubResource("StandardMaterial3D_iycu1")
+mesh = SubResource("PlaneMesh_0lcxr")
+
+[node name="Markers" type="Node3D" parent="." unique_id=1894241020]
+
+[node name="N" type="Label3D" parent="Markers" unique_id=1430158161]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.82, -8)
+billboard = 1
+text = "N"
+font_size = 220
+
+[node name="E" type="Label3D" parent="Markers" unique_id=1363521288]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8, 0.82, 0)
+billboard = 1
+text = "E"
+font_size = 220
+
+[node name="S" type="Label3D" parent="Markers" unique_id=1831606201]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.82, 8)
+billboard = 1
+text = "S"
+font_size = 220
+
+[node name="W" type="Label3D" parent="Markers" unique_id=451098094]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8, 0.82, 0)
+billboard = 1
+text = "W"
+font_size = 220
+
+[node name="Character" type="Node3D" parent="." unique_id=1221272642 node_paths=PackedStringArray("hold_lock")]
+script = ExtResource("2_ij1g7")
+hold_lock = NodePath("HoldLock")
+
+[node name="Body" type="MeshInstance3D" parent="Character" unique_id=912467171]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.8, 0)
+material_override = SubResource("StandardMaterial3D_r7gp3")
+mesh = SubResource("CapsuleMesh_f7krs")
+
+[node name="Front" type="MeshInstance3D" parent="Character" unique_id=1652951351]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.1, -0.5)
+material_override = SubResource("StandardMaterial3D_yqckk")
+mesh = SubResource("BoxMesh_wl5cd")
+
+[node name="HoldLock" type="Node" parent="Character" unique_id=2076680413]
+process_priority = -1000
+process_physics_priority = -1000
+script = ExtResource("3_o0ame")
+actions = Array[StringName]([&"move"])
+
+[node name="Cameras" type="Node3D" parent="." unique_id=1728535316]
+
+[node name="FacingNorth" type="Camera3D" parent="Cameras" unique_id=1554933742]
+transform = Transform3D(1, 0, 0, 0, 0.8221922, 0.56921, 0, -0.56921, 0.8221922, 0, 9, 13)
+
+[node name="FacingEast" type="Camera3D" parent="Cameras" unique_id=1541847687]
+transform = Transform3D(0, 0.56921, -0.8221922, 0, 0.8221922, 0.56921, 1, 0, 0, -13, 9, 0)
+
+[node name="FacingSouth" type="Camera3D" parent="Cameras" unique_id=2059005415]
+transform = Transform3D(-1, 0, 0, 0, 0.8221922, 0.56921, 0, 0.56921, -0.8221922, 0, 9, -13)
+
+[node name="TopDown" type="Camera3D" parent="Cameras" unique_id=1233037838]
+transform = Transform3D(0, -1, 0, 0, 0, 1, -1, 0, 0, 0, 19, 0)
+
+[node name="UI" type="CanvasLayer" parent="." unique_id=632621377]
+
+[node name="Box" type="VBoxContainer" parent="UI" unique_id=239112155]
+offset_left = 24.0
+offset_top = 24.0
+offset_right = 24.0
+offset_bottom = 24.0
+mouse_filter = 2
+
+[node name="Help" type="Label" parent="UI/Box" unique_id=886163140]
+layout_mode = 2
+text = "Move: WASD, arrows or left stick    Cut camera: C or top button    Hold a direction, then cut."
+
+[node name="Status" type="Label" parent="UI/Box" unique_id=1359040554]
+unique_name_in_owner = true
+layout_mode = 2

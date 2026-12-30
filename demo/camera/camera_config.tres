@@ -1,0 +1,135 @@
+[gd_resource type="Resource" script_class="HarnessConfig" format=3]
+
+[ext_resource type="Script" path="res://addons/input_harness/harness_action.gd" id="1_5j58a"]
+[ext_resource type="Script" path="res://addons/input_harness/harness_context.gd" id="2_rsxn4"]
+[ext_resource type="Script" path="res://addons/input_harness/harness_binding.gd" id="3_ecxof"]
+[ext_resource type="Script" path="res://addons/input_harness/harness_config.gd" id="4_dvv7b"]
+
+[sub_resource type="Resource" id="Resource_tuksu"]
+resource_name = "move"
+script = ExtResource("1_5j58a")
+name = &"move"
+kind = 2
+press_threshold = 0.05
+release_threshold = 0.03
+
+[sub_resource type="Resource" id="Resource_viqqd"]
+resource_name = "cut"
+script = ExtResource("1_5j58a")
+name = &"cut"
+
+[sub_resource type="InputEventKey" id="InputEventKey_lh0su"]
+physical_keycode = 87
+
+[sub_resource type="Resource" id="Resource_wl8cp"]
+resource_name = "move"
+script = ExtResource("3_ecxof")
+action = &"move"
+event = SubResource("InputEventKey_lh0su")
+part = 3
+
+[sub_resource type="InputEventKey" id="InputEventKey_d208h"]
+physical_keycode = 83
+
+[sub_resource type="Resource" id="Resource_gcs2g"]
+resource_name = "move"
+script = ExtResource("3_ecxof")
+action = &"move"
+event = SubResource("InputEventKey_d208h")
+part = 4
+
+[sub_resource type="InputEventKey" id="InputEventKey_jytby"]
+physical_keycode = 65
+
+[sub_resource type="Resource" id="Resource_ef22x"]
+resource_name = "move"
+script = ExtResource("3_ecxof")
+action = &"move"
+event = SubResource("InputEventKey_jytby")
+part = 1
+
+[sub_resource type="InputEventKey" id="InputEventKey_80llv"]
+physical_keycode = 68
+
+[sub_resource type="Resource" id="Resource_xq6fe"]
+resource_name = "move"
+script = ExtResource("3_ecxof")
+action = &"move"
+event = SubResource("InputEventKey_80llv")
+part = 2
+
+[sub_resource type="InputEventKey" id="InputEventKey_pjt5x"]
+physical_keycode = 4194320
+
+[sub_resource type="Resource" id="Resource_uy456"]
+resource_name = "move"
+script = ExtResource("3_ecxof")
+action = &"move"
+event = SubResource("InputEventKey_pjt5x")
+part = 3
+
+[sub_resource type="InputEventKey" id="InputEventKey_d7uuh"]
+physical_keycode = 4194322
+
+[sub_resource type="Resource" id="Resource_2sf1p"]
+resource_name = "move"
+script = ExtResource("3_ecxof")
+action = &"move"
+event = SubResource("InputEventKey_d7uuh")
+part = 4
+
+[sub_resource type="InputEventKey" id="InputEventKey_pxoy8"]
+physical_keycode = 4194319
+
+[sub_resource type="Resource" id="Resource_sq6cg"]
+resource_name = "move"
+script = ExtResource("3_ecxof")
+action = &"move"
+event = SubResource("InputEventKey_pxoy8")
+part = 1
+
+[sub_resource type="InputEventKey" id="InputEventKey_1je6s"]
+physical_keycode = 4194321
+
+[sub_resource type="Resource" id="Resource_whae5"]
+resource_name = "move"
+script = ExtResource("3_ecxof")
+action = &"move"
+event = SubResource("InputEventKey_1je6s")
+part = 2
+
+[sub_resource type="Resource" id="Resource_lah51"]
+resource_name = "move"
+script = ExtResource("3_ecxof")
+action = &"move"
+type = 1
+
+[sub_resource type="InputEventKey" id="InputEventKey_y2tvm"]
+physical_keycode = 67
+
+[sub_resource type="Resource" id="Resource_u8fg7"]
+resource_name = "cut"
+script = ExtResource("3_ecxof")
+action = &"cut"
+event = SubResource("InputEventKey_y2tvm")
+
+[sub_resource type="InputEventJoypadButton" id="InputEventJoypadButton_3ewge"]
+button_index = 3
+
+[sub_resource type="Resource" id="Resource_vh31v"]
+resource_name = "cut"
+script = ExtResource("3_ecxof")
+action = &"cut"
+event = SubResource("InputEventJoypadButton_3ewge")
+
+[sub_resource type="Resource" id="Resource_tob8i"]
+resource_name = "camera_demo"
+script = ExtResource("2_rsxn4")
+name = &"camera_demo"
+bindings = Array[ExtResource("3_ecxof")]([SubResource("Resource_wl8cp"), SubResource("Resource_gcs2g"), SubResource("Resource_ef22x"), SubResource("Resource_xq6fe"), SubResource("Resource_uy456"), SubResource("Resource_2sf1p"), SubResource("Resource_sq6cg"), SubResource("Resource_whae5"), SubResource("Resource_lah51"), SubResource("Resource_u8fg7"), SubResource("Resource_vh31v")])
+
+[resource]
+script = ExtResource("4_dvv7b")
+actions = Array[ExtResource("1_5j58a")]([SubResource("Resource_tuksu"), SubResource("Resource_viqqd")])
+contexts = Array[ExtResource("2_rsxn4")]([SubResource("Resource_tob8i")])
+starting_contexts = Array[StringName]([&"camera_demo"])

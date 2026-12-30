@@ -1,0 +1,913 @@
+extends Node
+## Receives Godot's raw input, maps it to named actions and hands components
+## consistent events, whatever device the input came from. Runs as the autoload
+## [code]InputHarness[/code] and reads everything from a [HarnessConfig].
+##
+## Every event and state is keyed to its source, such as [code]&"keyboard_1"[/code].
+## Two gamepads pressing the same action are two separate holds.
+##
+## The harness works in [code]_process[/code], in real time, and keeps working while the
+## tree is paused. Components decide how to handle physics ticks, pausing and
+## [member Engine.time_scale].
+
+## The player pressed something after [method start_rebind].
+## Pass [param result] to [method apply_rebind], or ignore it. Null means cancelled.
+signal rebind_captured(result: HarnessRebind)
+
+const CONFIG_SETTING := "input_harness/config_path"
+const DEFAULT_CONFIG := "res://addons/input_harness/default_config.tres"
+const DEFAULT_SAVE_PATH := "user://input_bindings.json"
+## After a stall, at most this much time is caught up.
+const MAX_STEP := 0.25
+const PHYSICS := 0
+const PROCESS := 1
+
+var config: HarnessConfig
+
+var _actions: Dictionary[StringName, HarnessAction] = {}
+var _listeners: Dictionary[StringName, HarnessListener] = {}
+var _states: Dictionary[StringName, Dictionary] = {}
+var _held: Array[State] = []
+var _look_states: Array[State] = []
+var _sources: Dictionary[StringName, Source] = {}
+var _device_sources: Dictionary[int, Source] = {}
+var _sticks: Dictionary[StringName, PackedFloat32Array] = {}
+
+var _scheme := HarnessConfig.Scheme.BOTH
+var _contexts: Dictionary[StringName, Array] = {}
+var _active_contexts: Array[StringName] = []
+var _by_physical: Dictionary[int, Array] = {}
+var _by_keycode: Dictionary[int, Array] = {}
+var _by_mouse: Dictionary[int, Array] = {}
+var _by_joy_button: Dictionary[int, Array] = {}
+var _by_joy_axis: Dictionary[int, Array] = {}
+var _by_stick: Array[Array] = [[], []]
+var _by_motion: Array = []
+
+## Real seconds since the harness started, minus long stalls.
+var _seconds := 0.0
+var _last_usec := 0
+var _lane_seconds: PackedFloat64Array = [0.0, 0.0]
+var _last_process_usec := 0
+var _last_process_frame := -1
+
+var _outbox: Array[HarnessEvent] = []
+var _dispatching := false
+var _lanes: Array[Array] = [[], []]
+var _rebinding: HarnessBinding
+var _rebind_context: StringName
+
+## Replaced by tests to control time.
+var _clock: Callable = Time.get_ticks_usec
+
+
+class Source:
+	var name: StringName
+	var kind: HarnessEvent.SourceKind
+	var index: int
+	var device: int
+
+
+## One action on one source.
+class State:
+	var action: HarnessAction
+	var source: Source
+	## Current value per HarnessBinding, plus one entry for injected input.
+	var inputs := {}
+	var value := Vector2.ZERO
+	var strength := 0.0
+	var down := false
+	## Pressed, but not accepted. Ignored until released.
+	var rejected := false
+	var count := 0
+	var started := 0.0
+	var next_due := 0.0
+	var last_press := -INF
+	var down_frame := 0
+	var consumable := false
+	var press_physics := -1
+	var press_process := -1
+	var look_pending: PackedVector2Array = [Vector2.ZERO, Vector2.ZERO]
+	var look_ready: PackedVector2Array = [Vector2.ZERO, Vector2.ZERO]
+
+
+# --- Listening -------------------------------------------------------------
+
+## Returns the listener for an action. It stays valid when the config changes.
+func action(action_name: StringName) -> HarnessListener:
+	if not _actions.has(action_name):
+		push_error("InputHarness: unknown action '%s'." % action_name)
+	var listener: HarnessListener = _listeners.get(action_name)
+	if listener == null:
+		listener = HarnessListener.new(action_name)
+		_listeners[action_name] = listener
+	return listener
+
+
+# --- Reading state ---------------------------------------------------------
+# With no source, these look at every source together.
+
+func is_down(action_name: StringName, source: StringName = &"") -> bool:
+	for state: State in _find(action_name, source):
+		if state.down:
+			return true
+	return false
+
+
+## How many times the current hold has retriggered. 0 when up. For components that
+## read state instead of listening.
+func get_retrigger_count(action_name: StringName, source: StringName = &"") -> int:
+	var best := 0
+	for state: State in _find(action_name, source):
+		if state.down:
+			best = maxi(best, state.count)
+	return best
+
+
+## 0 to 1.
+func get_strength(action_name: StringName, source: StringName = &"") -> float:
+	return minf(get_vector(action_name, source).length(), 1.0)
+
+
+## -1 to 1.
+func get_axis(action_name: StringName, source: StringName = &"") -> float:
+	return get_vector(action_name, source).x
+
+
+## Length is at most 1. With several sources, the strongest wins.
+func get_vector(action_name: StringName, source: StringName = &"") -> Vector2:
+	var best := Vector2.ZERO
+	for state: State in _find(action_name, source):
+		if state.value.length_squared() > best.length_squared():
+			best = state.value
+	return best
+
+
+## Degrees to turn during the current tick, in real time. Mouse, stick and keys are added together.
+func get_look(action_name: StringName, source: StringName = &"") -> Vector2:
+	var lane := PHYSICS if Engine.is_in_physics_frame() else PROCESS
+	var total := Vector2.ZERO
+	for state: State in _find(action_name, source):
+		var rate := Vector2.ZERO
+		for key: Variant in state.inputs:
+			if key is HarnessBinding:
+				rate += state.inputs[key] * key.turn_speed
+		total += state.look_ready[lane] + rate * _lane_seconds[lane]
+	return total
+
+
+## True once per press: during the tick that first sees it, or within the action's buffer_time.
+func consume(action_name: StringName, source: StringName = &"") -> bool:
+	for state: State in _find(action_name, source):
+		if not state.consumable:
+			continue
+		var fresh := state.press_physics == Engine.get_physics_frames() \
+			if Engine.is_in_physics_frame() else state.press_process == Engine.get_process_frames()
+		if fresh or _seconds - state.last_press <= state.action.buffer_time:
+			state.consumable = false
+			return true
+	return false
+
+
+## Every source that has sent input so far.
+func get_sources() -> Array[StringName]:
+	return _sources.keys()
+
+
+# --- Injecting -------------------------------------------------------------
+
+## Sets an action from code: touch buttons, AI, replays, tests or the network.
+## [param value] is a bool, a float or a [Vector2]. Send 0 or false to release.
+## Any source name works, including a real one such as [code]&"gamepad_2"[/code].
+func inject(action_name: StringName, value: Variant, source: StringName = &"injected_1") -> void:
+	var state := _state(action_name, _named_source(source))
+	if state == null:
+		return
+	_advance()
+	var vector := Vector2.ZERO
+	if value is Vector2:
+		vector = value
+	elif value is float or value is int or value is bool:
+		vector.x = float(value)
+	else:
+		push_error("InputHarness: cannot inject a %s." % type_string(typeof(value)))
+		return
+	_set_input(state, &"injected", vector)
+	_flush()
+
+
+## Adds degrees of look, as a mouse would.
+func inject_look(action_name: StringName, degrees: Vector2, source: StringName = &"injected_1") -> void:
+	var state := _state(action_name, _named_source(source))
+	if state != null:
+		_add_look(state, degrees)
+
+
+# --- Contexts, scheme and config -------------------------------------------
+
+func set_context(context_name: StringName, active: bool) -> void:
+	if not _contexts.has(context_name):
+		push_error("InputHarness: unknown context '%s'." % context_name)
+		return
+	if active == _active_contexts.has(context_name):
+		return
+	if active:
+		_active_contexts.append(context_name)
+	else:
+		_active_contexts.erase(context_name)
+	_advance()
+	_rebuild()
+	_flush()
+
+
+func is_context_active(context_name: StringName) -> bool:
+	return _active_contexts.has(context_name)
+
+
+func set_scheme(scheme: HarnessConfig.Scheme) -> void:
+	_scheme = scheme
+	_advance()
+	_cancel_where(func(state: State) -> bool: return not _in_scheme(state.source.kind))
+	_flush()
+
+
+## Switches to another config. Held actions get a cancelled UP first.
+## Returns false and changes nothing if the config has problems.
+func load_config(new_config: HarnessConfig, bindings_path := DEFAULT_SAVE_PATH) -> bool:
+	var problems := new_config.validate() if new_config != null \
+		else PackedStringArray(["The config is missing or is not a HarnessConfig."])
+	if not problems.is_empty():
+		push_error("InputHarness: config not loaded.\n  " + "\n  ".join(problems))
+		return false
+	_advance()
+	_cancel_where(func(_state: State) -> bool: return true)
+	_flush()
+	config = new_config
+	_actions.clear()
+	_states.clear()
+	_held.clear()
+	_look_states.clear()
+	_rebinding = null
+	for item in config.actions:
+		_actions[item.name] = item
+	_scheme = config.scheme
+	_active_contexts = config.starting_contexts.duplicate()
+	_copy_bindings()
+	if not bindings_path.is_empty():
+		load_bindings(bindings_path)
+	_rebuild()
+	_flush()
+	return true
+
+
+# --- Rebinding -------------------------------------------------------------
+
+## The live bindings of a context, for a settings menu. Change them through
+## [method start_rebind] and [method apply_rebind].
+func get_bindings(context_name: StringName) -> Array[HarnessBinding]:
+	var result: Array[HarnessBinding] = []
+	result.assign(_contexts.get(context_name, []))
+	return result
+
+
+## Waits for the next key, button or trigger from the same kind of device, then
+## emits [signal rebind_captured]. Escape cancels.
+func start_rebind(context_name: StringName, binding: HarnessBinding) -> void:
+	if binding == null or binding.type != HarnessBinding.InputType.EVENT \
+			or not _contexts.get(context_name, []).has(binding):
+		push_error("InputHarness: that binding cannot be rebound.")
+		return
+	_rebinding = binding
+	_rebind_context = context_name
+
+
+func cancel_rebind() -> void:
+	if _rebinding != null:
+		_rebinding = null
+		rebind_captured.emit(null)
+
+
+## Applies a captured input. Conflicting bindings take the old input when
+## [param swap] is true, and are left unbound otherwise.
+func apply_rebind(result: HarnessRebind, swap := true) -> void:
+	var old_event := result.binding.event
+	_advance()
+	for conflict in result.conflicts:
+		conflict.event = old_event if swap else null
+		_drop_input(conflict)
+	result.binding.event = result.event
+	_drop_input(result.binding)
+	_rebuild()
+	_flush()
+
+
+func reset_bindings() -> void:
+	_advance()
+	_copy_bindings()
+	_rebuild()
+	_flush()
+
+
+## Writes only the bindings that differ from the config.
+func save_bindings(path := DEFAULT_SAVE_PATH) -> Error:
+	var rows: Array[Dictionary] = []
+	for context in config.contexts:
+		var live: Array = _contexts[context.name]
+		var ids := _binding_ids(context.bindings)
+		for i in live.size():
+			var before := HarnessBinding.event_key(context.bindings[i].event)
+			if before != HarnessBinding.event_key(live[i].event):
+				rows.append({"context": context.name, "binding": ids[i],
+					"input": HarnessBinding.event_to_dict(live[i].event)})
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		return FileAccess.get_open_error()
+	file.store_string(JSON.stringify({"version": 1, "bindings": rows}, "\t"))
+	return OK
+
+
+## Applies saved bindings on top of the current ones. Bad entries are skipped with a warning.
+func load_bindings(path := DEFAULT_SAVE_PATH) -> void:
+	if not FileAccess.file_exists(path):
+		return
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not data is Dictionary or not data.get("bindings") is Array:
+		push_warning("InputHarness: '%s' is not a bindings file. Using defaults." % path)
+		return
+	_advance()
+	for row: Variant in data["bindings"]:
+		if not _apply_saved(row):
+			push_warning("InputHarness: skipped a saved binding: %s" % [row])
+	_rebuild()
+	_flush()
+
+
+# --- Engine callbacks ------------------------------------------------------
+
+func _enter_tree() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	process_priority = -1_000_000
+	process_physics_priority = -1_000_000
+	_last_usec = _clock.call()
+	_last_process_usec = _last_usec
+	get_window().window_input.connect(_on_window_input)
+	Input.joy_connection_changed.connect(_on_joy_connection_changed)
+	if config == null:
+		_load_first_config()
+
+
+func _exit_tree() -> void:
+	get_window().window_input.disconnect(_on_window_input)
+	Input.joy_connection_changed.disconnect(_on_joy_connection_changed)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_advance()
+		_cancel_where(func(state: State) -> bool:
+			match state.source.kind:
+				HarnessEvent.SourceKind.INJECTED:
+					return false
+				HarnessEvent.SourceKind.GAMEPAD:
+					return Input.ignore_joypad_on_unfocused_application
+			return true)
+		_flush()
+
+
+## First look at every event, before any node or control can consume it. Releases
+## are always seen here, so an action cannot stick.
+func _on_window_input(event: InputEvent) -> void:
+	_feed(event, true)
+
+
+func _input(event: InputEvent) -> void:
+	if _rebinding != null and _capture(event):
+		get_viewport().set_input_as_handled()
+
+
+## Second look, only for events that no control used. New presses start here.
+func _unhandled_input(event: InputEvent) -> void:
+	_feed(event, false)
+
+
+## Only hands over what is waiting for physics listeners. No input work happens here.
+func _physics_process(_delta: float) -> void:
+	_lane_seconds[PHYSICS] = 1.0 / Engine.physics_ticks_per_second
+	_run_lane(PHYSICS)
+
+
+func _process(_delta: float) -> void:
+	var now: int = _clock.call()
+	_lane_seconds[PROCESS] = minf((now - _last_process_usec) / 1e6, MAX_STEP)
+	_last_process_usec = now
+	_last_process_frame = Engine.get_process_frames()
+	_advance()
+	_flush()
+	_run_lane(PROCESS)
+
+
+func _on_joy_connection_changed(device: int, connected: bool) -> void:
+	if connected:
+		return
+	var source := _device_source(HarnessEvent.SourceKind.GAMEPAD, device, device + 1)
+	_sticks.erase(source.name)
+	_advance()
+	_cancel_where(func(state: State) -> bool: return state.source == source)
+	_flush()
+
+
+# --- Raw input to action values --------------------------------------------
+
+func _feed(event: InputEvent, first_look: bool) -> void:
+	var source := _event_source(event)
+	if source == null or not _in_scheme(source.kind):
+		return
+	if first_look:
+		_advance()
+	if event is InputEventKey:
+		if not event.echo:
+			var bindings: Array = _by_physical.get(event.physical_keycode, [])
+			if event.physical_keycode == KEY_NONE or bindings.is_empty():
+				bindings = _by_keycode.get(event.keycode, [])
+			_feed_button(event, bindings, source, first_look)
+	elif event is InputEventMouseButton:
+		_feed_button(event, _by_mouse.get(event.button_index, []), source, first_look)
+	elif event is InputEventJoypadButton:
+		_feed_button(event, _by_joy_button.get(event.button_index, []), source, first_look)
+	elif event is InputEventJoypadMotion:
+		_feed_axis(event, source, first_look)
+	elif event is InputEventMouseMotion:
+		for binding: HarnessBinding in _by_motion:
+			var state := _state(binding.action, source)
+			if state.action.ignore_ui == first_look:
+				_add_look(state, binding.apply_invert(event.screen_relative) * binding.sensitivity)
+	_flush()
+
+
+func _feed_button(event: InputEvent, bindings: Array, source: Source, first_look: bool) -> void:
+	if bindings.is_empty():
+		return
+	var is_wheel: bool = event is InputEventMouseButton \
+		and event.button_index >= MOUSE_BUTTON_WHEEL_UP and event.button_index <= MOUSE_BUTTON_WHEEL_RIGHT
+	var pressed := event.is_pressed()
+	if is_wheel and not pressed:
+		return
+	var best := _best_modifiers(event, bindings) if pressed else 0
+	for binding: HarnessBinding in bindings:
+		var state := _state(binding.action, source)
+		if not pressed:
+			if state.inputs.has(binding):
+				_set_input(state, binding, Vector2.ZERO)
+			continue
+		if state.action.ignore_ui != first_look or not _matches(event, binding, best):
+			continue
+		_set_input(state, binding, HarnessBinding.PART_VECTORS[binding.part])
+		if is_wheel:
+			_set_input(state, binding, Vector2.ZERO)
+
+
+func _feed_axis(event: InputEventJoypadMotion, source: Source, first_look: bool) -> void:
+	for binding: HarnessBinding in _by_joy_axis.get(event.axis, []):
+		var raw := event.axis_value
+		var state := _state(binding.action, source)
+		if binding.part != HarnessBinding.Part.WHOLE or state.action.kind == HarnessAction.Kind.BUTTON:
+			raw = maxf(raw * (-1.0 if binding.event.axis_value < 0.0 else 1.0), 0.0)
+		var value := HarnessBinding.PART_VECTORS[binding.part] \
+			* binding.shape_axis(absf(raw)) * signf(raw)
+		if state.action.kind != HarnessAction.Kind.BUTTON:
+			value = binding.apply_invert(value)
+		_set_analog(state, binding, value, first_look)
+	if event.axis > JOY_AXIS_RIGHT_Y:
+		return
+	if not _sticks.has(source.name):
+		_sticks[source.name] = PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+	_sticks[source.name][event.axis] = event.axis_value
+	var side := 0 if event.axis <= JOY_AXIS_LEFT_Y else 1
+	for binding: HarnessBinding in _by_stick[side]:
+		_set_analog(_state(binding.action, source), binding,
+			binding.shape_stick(_stick(source.name, side)), first_look)
+
+
+func _stick(source_name: StringName, side: int) -> Vector2:
+	var axes := _sticks[source_name]
+	return Vector2(axes[side * 2], axes[side * 2 + 1])
+
+
+## An input that is already in use keeps updating even if a control takes the event.
+func _set_analog(state: State, binding: HarnessBinding, value: Vector2, first_look: bool) -> void:
+	if not first_look or state.action.ignore_ui or state.inputs.has(binding):
+		_set_input(state, binding, value)
+
+
+## The modifier count of the most specific match, so Ctrl+S beats S.
+func _best_modifiers(event: InputEvent, bindings: Array) -> int:
+	var best := 0
+	for binding: HarnessBinding in bindings:
+		if _matches(event, binding, 0):
+			best = maxi(best, _modifier_count(binding.event))
+	return best
+
+
+func _matches(event: InputEvent, binding: HarnessBinding, least_modifiers: int) -> bool:
+	if not event is InputEventWithModifiers:
+		return true
+	var needed := HarnessBinding.modifiers_of(binding.event)
+	if HarnessBinding.modifiers_of(event) & needed != needed:
+		return false
+	if event is InputEventKey and binding.event.location != KEY_LOCATION_UNSPECIFIED \
+			and binding.event.location != event.location:
+		return false
+	return _modifier_count(binding.event) >= least_modifiers
+
+
+func _modifier_count(event: InputEvent) -> int:
+	if not event is InputEventWithModifiers:
+		return 0
+	var mask := HarnessBinding.modifiers_of(event)
+	return (mask & 1) + (mask >> 1 & 1) + (mask >> 2 & 1) + (mask >> 3 & 1)
+
+
+func _add_look(state: State, degrees: Vector2) -> void:
+	state.look_pending[PHYSICS] += degrees
+	state.look_pending[PROCESS] += degrees
+
+
+# --- Action state ----------------------------------------------------------
+
+func _set_input(state: State, key: Variant, value: Vector2) -> void:
+	if value.is_zero_approx():
+		if not state.inputs.erase(key):
+			return
+	elif state.inputs.get(key) == value:
+		return
+	else:
+		state.inputs[key] = value
+	_evaluate(state, false)
+
+
+func _evaluate(state: State, cancelled: bool) -> void:
+	var total := Vector2.ZERO
+	if state.action.kind == HarnessAction.Kind.BUTTON:
+		for key: Variant in state.inputs:
+			total.x = maxf(total.x, state.inputs[key].length())
+		total.x = minf(total.x, 1.0)
+	else:
+		for key: Variant in state.inputs:
+			total += state.inputs[key]
+		if state.action.kind == HarnessAction.Kind.AXIS:
+			total = Vector2(clampf(total.x, -1.0, 1.0), 0.0)
+		else:
+			total = total.limit_length(1.0)
+	state.value = total
+	state.strength = total.length()
+	var released := state.strength <= 0.0 or state.strength < state.action.release_threshold
+	if state.down:
+		if released:
+			_end(state, cancelled)
+	elif state.rejected:
+		state.rejected = not released
+	elif not released and state.strength >= state.action.press_threshold:
+		_begin(state)
+
+
+func _begin(state: State) -> void:
+	var now := _seconds
+	if now - state.last_press < state.action.cooldown:
+		state.rejected = true
+		return
+	state.down = true
+	state.count = 0
+	state.started = now
+	state.last_press = now
+	state.next_due = now + state.action.retrigger_delay
+	state.down_frame = Engine.get_physics_frames()
+	state.consumable = true
+	# Counters move on before each physics tick and after each rendered frame.
+	state.press_physics = Engine.get_physics_frames() + 1
+	state.press_process = Engine.get_process_frames()
+	if _last_process_frame == state.press_process:
+		state.press_process += 1
+	_held.append(state)
+	_queue(state, HarnessEvent.Phase.DOWN, now, false)
+
+
+func _end(state: State, cancelled: bool) -> void:
+	state.down = false
+	if cancelled:
+		state.consumable = false
+	_held.erase(state)
+	_queue(state, HarnessEvent.Phase.UP, _seconds, cancelled)
+
+
+## Moves the clocks forward and queues every retrigger that has fallen due.
+func _advance() -> void:
+	var now: int = _clock.call()
+	var step := clampf((now - _last_usec) / 1e6, 0.0, MAX_STEP)
+	_last_usec = now
+	if step <= 0.0:
+		return
+	_seconds += step
+	for state in _held:
+		var settings := state.action
+		if not settings.retrigger_enabled:
+			continue
+		while state.next_due <= _seconds \
+				and (settings.retrigger_limit == 0 or state.count < settings.retrigger_limit):
+			state.count += 1
+			_queue(state, HarnessEvent.Phase.RETRIGGER, state.next_due, false)
+			state.next_due += settings.retrigger_interval
+
+
+func _cancel_where(test: Callable) -> void:
+	for by_source: Dictionary in _states.values():
+		for state: State in by_source.values():
+			if test.call(state):
+				state.inputs.clear()
+				state.look_pending.fill(Vector2.ZERO)
+				_evaluate(state, true)
+
+
+func _drop_input(binding: HarnessBinding) -> void:
+	for by_source: Dictionary in _states.values():
+		for state: State in by_source.values():
+			if state.inputs.erase(binding):
+				_evaluate(state, true)
+
+
+# --- Events ----------------------------------------------------------------
+
+func _queue(state: State, phase: HarnessEvent.Phase, at: float, cancelled: bool) -> void:
+	var event := HarnessEvent.new()
+	event.action = state.action.name
+	event.phase = phase
+	event.count = state.count
+	event.source = state.source.name
+	event.source_kind = state.source.kind
+	event.source_index = state.source.index
+	event.device_id = state.source.device
+	event.physics_frame = Engine.get_physics_frames()
+	event.process_frame = Engine.get_process_frames()
+	event.down_frame = state.down_frame
+	event.held_time = at - state.started
+	event.time_usec = _last_usec
+	event.strength = 0.0 if phase == HarnessEvent.Phase.UP else state.strength
+	event.vector = state.value
+	event.cancelled = cancelled
+	_outbox.append(event)
+
+
+## Sends queued events. Listeners may call back into the harness: anything they
+## cause joins the end of the queue, so everyone sees the same order.
+func _flush() -> void:
+	if _dispatching:
+		return
+	_dispatching = true
+	while not _outbox.is_empty():
+		var batch := _outbox
+		_outbox = []
+		for event in batch:
+			var listener: HarnessListener = _listeners.get(event.action)
+			if listener == null:
+				continue
+			if listener._physics.has_connections():
+				_lanes[PHYSICS].append(event)
+			if listener._process.has_connections():
+				_lanes[PROCESS].append(event)
+			listener.triggered.emit(event)
+	_dispatching = false
+
+
+func _run_lane(lane: int) -> void:
+	for state in _look_states:
+		state.look_ready[lane] = state.look_pending[lane]
+		state.look_pending[lane] = Vector2.ZERO
+	if _lanes[lane].is_empty():
+		return
+	var events := _lanes[lane]
+	_lanes[lane] = []
+	for event: HarnessEvent in events:
+		var listener := _listeners[event.action]
+		if lane == PHYSICS:
+			listener._physics.emit(event)
+		else:
+			listener._process.emit(event)
+
+
+# --- Sources ---------------------------------------------------------------
+
+func _event_source(event: InputEvent) -> Source:
+	var device := event.device
+	if event is InputEventKey:
+		return _device_source(HarnessEvent.SourceKind.KEYBOARD, device,
+			maxi(device - InputEvent.DEVICE_ID_KEYBOARD, 0) + 1)
+	if event is InputEventMouse:
+		if device == InputEvent.DEVICE_ID_EMULATION:
+			return _device_source(HarnessEvent.SourceKind.TOUCH, device, 1)
+		return _device_source(HarnessEvent.SourceKind.MOUSE, device,
+			maxi(device - InputEvent.DEVICE_ID_MOUSE, 0) + 1)
+	if event is InputEventJoypadButton or event is InputEventJoypadMotion:
+		return _device_source(HarnessEvent.SourceKind.GAMEPAD, device, device + 1)
+	return null
+
+
+func _device_source(kind: HarnessEvent.SourceKind, device: int, index: int) -> Source:
+	var key := kind * 100_000 + device
+	var source: Source = _device_sources.get(key)
+	if source == null:
+		var prefix: String = HarnessEvent.SourceKind.keys()[kind].to_lower()
+		source = _named_source(StringName("%s_%d" % [prefix, index]))
+		source.device = device
+		_device_sources[key] = source
+	return source
+
+
+func _named_source(source_name: StringName) -> Source:
+	var source: Source = _sources.get(source_name)
+	if source != null:
+		return source
+	source = Source.new()
+	source.name = source_name
+	source.kind = HarnessEvent.SourceKind.INJECTED
+	source.index = 1
+	source.device = -1
+	var text := String(source_name)
+	var split := text.rfind("_")
+	if split > 0 and text.substr(split + 1).is_valid_int():
+		source.index = text.substr(split + 1).to_int()
+		var kind: int = HarnessEvent.SourceKind.keys().find(text.left(split).to_upper())
+		if kind >= 0:
+			source.kind = kind as HarnessEvent.SourceKind
+			if source.kind == HarnessEvent.SourceKind.GAMEPAD:
+				source.device = source.index - 1
+	_sources[source_name] = source
+	return source
+
+
+func _in_scheme(kind: HarnessEvent.SourceKind) -> bool:
+	match kind:
+		HarnessEvent.SourceKind.INJECTED:
+			return true
+		HarnessEvent.SourceKind.GAMEPAD:
+			return _scheme & HarnessConfig.Scheme.GAMEPAD != 0
+	return _scheme & HarnessConfig.Scheme.KEYBOARD_MOUSE != 0
+
+
+func _state(action_name: StringName, source: Source) -> State:
+	var by_source: Dictionary = _states.get_or_add(action_name, {})
+	var state: State = by_source.get(source.name)
+	if state == null:
+		var settings: HarnessAction = _actions.get(action_name)
+		if settings == null:
+			push_error("InputHarness: unknown action '%s'." % action_name)
+			return null
+		state = State.new()
+		state.action = settings
+		state.source = source
+		by_source[source.name] = state
+		if settings.kind == HarnessAction.Kind.VECTOR:
+			_look_states.append(state)
+	return state
+
+
+func _find(action_name: StringName, source: StringName) -> Array:
+	var by_source: Dictionary = _states.get(action_name, {})
+	if source.is_empty():
+		if by_source.is_empty() and not _actions.has(action_name):
+			push_error("InputHarness: unknown action '%s'." % action_name)
+		return by_source.values()
+	return [by_source[source]] if by_source.has(source) else []
+
+
+# --- Bindings --------------------------------------------------------------
+
+func _load_first_config() -> void:
+	var path: String = ProjectSettings.get_setting(CONFIG_SETTING, "")
+	if not path.is_empty() and load_config(load(path) as HarnessConfig):
+		return
+	load_config(load(DEFAULT_CONFIG) as HarnessConfig)
+
+
+func _copy_bindings() -> void:
+	_contexts.clear()
+	for context in config.contexts:
+		var copies := []
+		for binding in context.bindings:
+			copies.append(binding.duplicate())
+		_contexts[context.name] = copies
+
+
+## Rebuilds the lookup tables and lets go of anything no longer bound.
+func _rebuild() -> void:
+	for table: Dictionary in [_by_physical, _by_keycode, _by_mouse, _by_joy_button, _by_joy_axis]:
+		table.clear()
+	_by_stick = [[], []]
+	_by_motion = []
+	var live := {}
+	for context_name in _active_contexts:
+		for binding: HarnessBinding in _contexts[context_name]:
+			live[binding] = true
+			_index(binding)
+	for by_source: Dictionary in _states.values():
+		for state: State in by_source.values():
+			var changed := false
+			for key: Variant in state.inputs.keys():
+				if key is HarnessBinding and not live.has(key):
+					state.inputs.erase(key)
+					changed = true
+			if changed:
+				_evaluate(state, true)
+	# A stick already held over keeps moving, but does not count as a new press.
+	for source_name in _sticks:
+		var source := _named_source(source_name)
+		if not _in_scheme(source.kind):
+			continue
+		for side in 2:
+			for binding: HarnessBinding in _by_stick[side]:
+				var state := _state(binding.action, source)
+				if not state.inputs.has(binding):
+					state.rejected = state.rejected or not state.down
+					_set_input(state, binding, binding.shape_stick(_stick(source_name, side)))
+					state.rejected = state.rejected and state.strength >= state.action.release_threshold
+
+
+func _index(binding: HarnessBinding) -> void:
+	match binding.type:
+		HarnessBinding.InputType.LEFT_STICK:
+			_by_stick[0].append(binding)
+		HarnessBinding.InputType.RIGHT_STICK:
+			_by_stick[1].append(binding)
+		HarnessBinding.InputType.MOUSE_MOTION:
+			_by_motion.append(binding)
+		HarnessBinding.InputType.EVENT:
+			var event := binding.event
+			if event is InputEventKey:
+				if event.physical_keycode != KEY_NONE:
+					_by_physical.get_or_add(event.physical_keycode, []).append(binding)
+				else:
+					_by_keycode.get_or_add(event.keycode, []).append(binding)
+			elif event is InputEventMouseButton:
+				_by_mouse.get_or_add(event.button_index, []).append(binding)
+			elif event is InputEventJoypadButton:
+				_by_joy_button.get_or_add(event.button_index, []).append(binding)
+			elif event is InputEventJoypadMotion:
+				_by_joy_axis.get_or_add(event.axis, []).append(binding)
+
+
+## Names each binding by what it does, so saves survive reordering the config.
+func _binding_ids(bindings: Array[HarnessBinding]) -> PackedStringArray:
+	var ids := PackedStringArray()
+	var seen := {}
+	for binding in bindings:
+		var id := "%s/%s/%s" % [binding.action, HarnessBinding.Part.keys()[binding.part].to_lower(),
+			HarnessBinding.Device.keys()[binding.get_device()].to_lower()]
+		seen[id] = seen.get(id, 0) + 1
+		ids.append("%s/%d" % [id, seen[id]])
+	return ids
+
+
+func _apply_saved(row: Variant) -> bool:
+	if not row is Dictionary or not row.get("input") is Dictionary:
+		return false
+	for context in config.contexts:
+		if context.name != StringName(str(row.get("context"))):
+			continue
+		var index := _binding_ids(context.bindings).find(str(row.get("binding")))
+		if index < 0:
+			return false
+		var binding: HarnessBinding = _contexts[context.name][index]
+		var event := HarnessBinding.event_from_dict(row["input"])
+		if event == null and not row["input"].is_empty():
+			return false
+		_drop_input(binding)
+		binding.event = event
+		return true
+	return false
+
+
+func _capture(event: InputEvent) -> bool:
+	if event is InputEventKey and event.keycode == KEY_ESCAPE and event.pressed:
+		cancel_rebind()
+		return true
+	var captured: InputEvent
+	if event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton:
+		if event.is_pressed() and not event.is_echo():
+			captured = event
+	elif event is InputEventJoypadMotion and absf(event.axis_value) >= 0.6:
+		captured = event
+	if captured == null:
+		return false
+	var wants_gamepad := _rebinding.get_device() == HarnessBinding.Device.GAMEPAD
+	if (captured is InputEventJoypadButton or captured is InputEventJoypadMotion) != wants_gamepad:
+		return false
+	var result := HarnessRebind.new()
+	result.context = _rebind_context
+	result.binding = _rebinding
+	result.event = HarnessBinding.event_from_dict(HarnessBinding.event_to_dict(captured))
+	var probe := HarnessBinding.new()
+	probe.event = result.event
+	for other: HarnessBinding in _contexts[_rebind_context]:
+		if other != _rebinding and other.same_input(probe):
+			result.conflicts.append(other)
+	_rebinding = null
+	rebind_captured.emit(result)
+	return true
