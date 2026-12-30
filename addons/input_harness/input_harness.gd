@@ -327,26 +327,46 @@ func load_config(new_config: HarnessConfig, bindings_path := DEFAULT_SAVE_PATH) 
 		load_bindings(bindings_path)
 	_rebuild()
 	_flush()
-	if config.record_input:
-		_start_recording()
-	else:
-		_stop_recording()
 	return true
 
 
 # --- Recording and replay --------------------------------------------------
 
-## The file being recorded. Empty until the first input, and when not recording.
-func get_recording_path() -> String:
-	return _recording.path if _recording != null else ""
+## Writes all raw input to a file from now on, until [method stop_recording] or 5 MB.
+## With no path, the file gets a dated name in [code]user://input_recordings[/code]. A file
+## already at [param path] is replaced. This includes any text typed, such as passwords.
+func start_recording(path := "") -> bool:
+	if is_recording() or is_replaying():
+		push_warning("InputHarness: cannot start recording while already recording or replaying.")
+		return false
+	var recording := HarnessRecording.new(_now())
+	if not recording.open(path):
+		return false
+	_recording = recording
+	_record_held_movement()
+	return true
 
 
-## Plays a recording in place of live input, or the newest one if no path is given.
-## Call it at the same point in the game where the recording started. For
-## [member HarnessConfig.record_input] that is the launch, so the main scene's
-## [code]_ready[/code]. Recording stops, and does not resume afterwards.
-func play_recording(path := "") -> bool:
-	_stop_recording()
+## Returns the path of the finished file, or an empty string if nothing was recorded.
+func stop_recording() -> String:
+	if _recording == null:
+		return ""
+	var recording := _recording
+	_recording = null
+	recording.stop(_now())
+	return recording.path
+
+
+## Also false once the file has reached its limit.
+func is_recording() -> bool:
+	return _recording != null and _recording.is_open()
+
+
+## Plays a recording in place of live input, or the newest one in
+## [code]user://input_recordings[/code] if no path is given. The game must be in the same
+## state as when the recording started. Ends any recording or replay already running.
+func start_replay(path := "") -> bool:
+	stop_recording()
 	stop_replay()
 	if path.is_empty():
 		path = HarnessRecording.latest()
@@ -406,15 +426,31 @@ func _play_due(replay: HarnessReplay) -> void:
 		stop_replay()
 
 
-func _start_recording() -> void:
-	if _recording == null and _replay == null:
-		_recording = HarnessRecording.new(_now())
-
-
-func _stop_recording() -> void:
-	if _recording != null:
-		_recording.stop(_now())
-		_recording = null
+## A player who is already moving sends nothing new, so the file starts with what they hold.
+## Buttons are left out: pressing them again in the replay could click something.
+func _record_held_movement() -> void:
+	for source: Source in _sources.values():
+		var axes: PackedFloat32Array = _axes.get(source.name, PackedFloat32Array())
+		for axis in axes.size():
+			if axes[axis] != 0.0:
+				var event := InputEventJoypadMotion.new()
+				event.device = source.device
+				event.axis = axis as JoyAxis
+				event.axis_value = axes[axis]
+				_recording.add_event(event, _now())
+	var held := {}
+	for by_source: Dictionary in _states.values():
+		for state: State in by_source.values():
+			if state.action.kind == HarnessAction.Kind.BUTTON:
+				continue
+			for binding: Variant in state.inputs:
+				if binding is HarnessBinding and (binding.event is InputEventKey or binding.event is InputEventJoypadButton):
+					var event: InputEvent = binding.event.duplicate()
+					event.device = state.source.device
+					event.pressed = true
+					held[HarnessRecording.encode(event)] = event
+	for event: InputEvent in held.values():
+		_recording.add_event(event, _now())
 
 
 ## Ends everything held by a device.
@@ -542,7 +578,7 @@ func _enter_tree() -> void:
 
 
 func _exit_tree() -> void:
-	_stop_recording()
+	stop_recording()
 	get_window().window_input.disconnect(_on_window_input)
 	Input.joy_connection_changed.disconnect(_on_joy_connection_changed)
 

@@ -2,7 +2,8 @@ class_name HarnessRecording
 extends RefCounted
 ## Writes raw input to a file and reads it back. Used by [code]InputHarness[/code].
 ##
-## The file is text, with one JSON array per line. After a header, each line is
+## The file is text, with one JSON value per line. The first describes the recording and
+## the game, and the last sums it up. Each line between is
 ## [code][tick, frame, usec, type, values...][/code], where the first three count from the
 ## start of the recording. Nothing in it can run code, so a file from a player is safe to load.
 
@@ -10,7 +11,7 @@ const FOLDER := "user://input_recordings"
 const VERSION := 1
 const MAX_BYTES := 5_000_000
 ## Kept free for the last line.
-const RESERVED := 100
+const RESERVED := 300
 ## Entries that are not input events.
 const END := "end"
 const FOCUS_LOST := "focus_lost"
@@ -28,12 +29,12 @@ const _FIELDS := {
 	"drag": [&"device", &"index", &"position", &"relative", &"screen_relative", &"velocity", &"pressure"],
 }
 
-## Empty until something has been written.
+## Empty until [method open] succeeds.
 var path := ""
 
 var _file: FileAccess
 var _bytes := 0
-var _stopped := false
+var _inputs := 0
 var _start_tick := Engine.get_physics_frames()
 var _start_frame := Engine.get_process_frames()
 var _start_usec := 0
@@ -54,9 +55,7 @@ func add_event(event: InputEvent, now_usec: int) -> void:
 
 
 func add(values: Array, now_usec: int) -> void:
-	if _stopped:
-		return
-	if _file == null and not _open():
+	if _file == null:
 		return
 	var line := _line(values, now_usec)
 	if _bytes + line.length() > MAX_BYTES - RESERVED:
@@ -64,6 +63,7 @@ func add(values: Array, now_usec: int) -> void:
 		stop(now_usec)
 		return
 	_write(line)
+	_inputs += 1
 
 
 ## Hands written lines to the operating system, so a crash does not lose them.
@@ -74,24 +74,57 @@ func flush() -> void:
 
 func stop(now_usec: int) -> void:
 	if _file != null:
-		_write(_line([END], now_usec))
+		var seconds := (now_usec - _start_usec) / 1e6
+		var frames := Engine.get_process_frames() - _start_frame
+		_write(_line([END, {
+			"seconds": snappedf(seconds, 0.001),
+			"average_fps": snappedf(frames / seconds, 0.1) if seconds > 0.0 else 0.0,
+			"inputs": _inputs,
+		}], now_usec))
 		_file.close()
 		_file = null
-	_stopped = true
 
 
-func _open() -> bool:
-	DirAccess.make_dir_recursive_absolute(FOLDER)
-	path = "%s/%s_%03d.jsonl" % [FOLDER, Time.get_datetime_string_from_system().replace(":", "-"),
-		int(Time.get_unix_time_from_system() * 1000.0) % 1000]
-	_file = FileAccess.open(path, FileAccess.WRITE)
+## Starts a new file, replacing any at [param to]. With no path, it gets a dated name in
+## [constant FOLDER].
+func open(to := "") -> bool:
+	if to.is_empty():
+		to = "%s/%s_%03d.jsonl" % [FOLDER, Time.get_datetime_string_from_system().replace(":", "-"),
+			int(Time.get_unix_time_from_system() * 1000.0) % 1000]
+	DirAccess.make_dir_recursive_absolute(to.get_base_dir())
+	_file = FileAccess.open(to, FileAccess.WRITE)
 	if _file == null:
-		push_error("InputHarness: cannot record to %s: %s." % [path, error_string(FileAccess.get_open_error())])
-		path = ""
-		_stopped = true
+		push_error("InputHarness: cannot record to %s: %s." % [to, error_string(FileAccess.get_open_error())])
 		return false
-	_write(JSON.stringify({"input_harness": VERSION, "ticks_per_second": Engine.physics_ticks_per_second}) + "\n")
+	path = to
+	_write(JSON.stringify(_describe(), "", false) + "\n")
 	return true
+
+
+## What someone needs to know to replay the file, or to make sense of it later.
+func _describe() -> Dictionary:
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var scene := root.get_tree().current_scene
+	return {
+		"input_harness": VERSION,
+		"date_utc": Time.get_datetime_string_from_system(true) + "Z",
+		"game": ProjectSettings.get_setting("application/config/name", ""),
+		"game_version": ProjectSettings.get_setting("application/config/version", ""),
+		"debug_build": OS.is_debug_build(),
+		"godot": Engine.get_version_info().string,
+		"os": OS.get_name(),
+		"scene": scene.scene_file_path if scene != null else "",
+		"window": [root.size.x, root.size.y],
+		"ticks_per_second": Engine.physics_ticks_per_second,
+		"max_fps": Engine.max_fps,
+		"vsync": DisplayServer.window_get_vsync_mode() != DisplayServer.VSYNC_DISABLED,
+		"screen_hz": snappedf(DisplayServer.screen_get_refresh_rate(), 0.01),
+		"time_scale": Engine.time_scale,
+	}
+
+
+func is_open() -> bool:
+	return _file != null
 
 
 func _line(values: Array, now_usec: int) -> String:
@@ -99,10 +132,9 @@ func _line(values: Array, now_usec: int) -> String:
 		Engine.get_process_frames() - _start_frame, now_usec - _start_usec] + values, "", true, true) + "\n"
 
 
-## Every line is plain ASCII, so characters are bytes.
 func _write(line: String) -> void:
 	_file.store_string(line)
-	_bytes += line.length()
+	_bytes = _file.get_position()
 
 
 # --- Reading ---------------------------------------------------------------
@@ -136,6 +168,10 @@ static func read(from: String) -> Array[Array]:
 	if header.get("ticks_per_second") != float(Engine.physics_ticks_per_second):
 		push_warning("InputHarness: '%s' was made at %s physics ticks per second, so it will not replay exactly." \
 			% [from, header.get("ticks_per_second")])
+	var window := (Engine.get_main_loop() as SceneTree).root.size
+	if header.has("window") and header.window != [float(window.x), float(window.y)]:
+		push_warning("InputHarness: '%s' was made in a window of %s, not %s, so clicks may land elsewhere." \
+			% [from, header.window, window])
 	var entries: Array[Array] = []
 	var line_number := 1
 	while file.get_position() < file.get_length():
@@ -156,6 +192,8 @@ static func _parse(text: String) -> Variant:
 static func _is_valid(entry: Variant, before: Array[Array]) -> bool:
 	if not entry is Array or entry.size() < 4 or not entry[3] is String:
 		return false
+	if entry[3] == END and entry.size() == 5 and entry[4] is Dictionary:
+		entry.resize(4)  # The summary is for people.
 	for i in entry.size():
 		if i != 3 and (not entry[i] is float or not is_finite(entry[i])):
 			return false

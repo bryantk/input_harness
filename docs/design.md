@@ -116,7 +116,7 @@ If the path is set but the file is missing or broken, the harness reports an err
 
 ## Recording and replay
 
-With `record_input` on in the config, every raw input is written to a text file with its physics tick, rendered frame and time, up to 5 MB. `play_recording()` puts the same input back in place of live input.
+`start_recording()` writes every raw input to a text file with its physics tick, rendered frame and time, until `stop_recording()` or 5 MB. `start_replay()` puts the same input back in place of live input.
 
 - **Raw input is recorded, not actions,** so Godot controls replay too, and a recording still works after the actions change.
 - **Replay follows physics ticks.** Input enters at the end of the tick it was recorded on, which is when live input for the next tick arrives. Held time, cooldown and buffering use the recorded times.

@@ -855,18 +855,12 @@ func _ticks(count: int) -> void:
 	await get_tree().process_frame
 
 
-func _start_test_recording() -> void:
-	var recorded := _config()
-	recorded.record_input = true
-	InputHarness.load_config(recorded, "")
-
-
 func test_replay_matches_the_recording() -> void:
 	var edit := LineEdit.new()
 	add_child(edit)
 	edit.grab_focus()
 	await get_tree().process_frame
-	_start_test_recording()
+	check(InputHarness.start_recording(), "starts")
 	var live := Witness.new()
 	add_child(live)
 	var typed := key(KEY_X)
@@ -890,9 +884,8 @@ func test_replay_matches_the_recording() -> void:
 	Input.joy_connection_changed.emit(PAD_A, false)
 	press(key(KEY_W))  # Still held at the end.
 	await _ticks(3)
-	var path: String = InputHarness.get_recording_path()
 	var expected := live.seen.duplicate()
-	InputHarness.load_config(_config(), "")
+	var path: String = InputHarness.stop_recording()
 	live.free()
 	check(edit.text == "x" and expected.size() > 10, "recorded something: %s" % [expected])
 	release(key(KEY_W))
@@ -906,7 +899,7 @@ func test_replay_matches_the_recording() -> void:
 	add_child(replayed)
 	var done := [false]
 	InputHarness.replay_finished.connect(func() -> void: done[0] = true, CONNECT_ONE_SHOT)
-	check(InputHarness.play_recording(path), "plays")
+	check(InputHarness.start_replay(path), "plays")
 	await get_tree().process_frame
 	edit.release_focus()
 	press(key(KEY_D))  # Live input must change nothing.
@@ -932,12 +925,12 @@ func test_replay_matches_the_recording() -> void:
 
 
 func test_replay_blocks_live_input_everywhere() -> void:
-	_start_test_recording()
+	check(InputHarness.start_recording(), "starts")
 	press(key(KEY_J))
 	await _ticks(20)
 	release(key(KEY_J))
-	var path: String = InputHarness.get_recording_path()
-	InputHarness.play_recording(path)
+	var path: String = InputHarness.stop_recording()
+	InputHarness.start_replay(path)
 	await _ticks(2)
 	log_.clear()
 	var button := Button.new()  # Joins the tree after the replay does.
@@ -987,13 +980,14 @@ func test_recording_events_survive_the_file() -> void:
 
 func test_recording_stops_at_its_limit() -> void:
 	var recording := HarnessRecording.new()
+	recording.open()
 	var motion := InputEventMouseMotion.new()
 	motion.position = Vector2(1234, 567)
 	motion.relative = Vector2(-3, 2)
 	motion.screen_relative = Vector2(-3, 2)
 	motion.velocity = Vector2(-180.123, 120.456)
 	var count := 0
-	while not recording._stopped and count < 200_000:
+	while recording.is_open() and count < 200_000:
 		recording.add_event(motion, count * 16_667)
 		count += 1
 	var size := FileAccess.get_file_as_bytes(recording.path).size()
@@ -1003,18 +997,66 @@ func test_recording_stops_at_its_limit() -> void:
 	DirAccess.remove_absolute(recording.path)
 
 
-func test_recording_is_off_by_default_and_rejects_bad_files() -> void:
+func test_recording_calls() -> void:
+	check(not InputHarness.is_recording() and InputHarness.stop_recording() == "", "off to begin with")
+	var path := "user://recording_test/named.jsonl"
+	check(InputHarness.start_recording(path) and InputHarness.is_recording(), "starts at a path")
+	check(not InputHarness.start_recording(), "one at a time")
 	press(key(KEY_J))
 	release(key(KEY_J))
-	check(InputHarness.get_recording_path() == "", "off by default")
+	for i in 5:
+		await get_tree().process_frame
+		now += 100_000
+	check(InputHarness.stop_recording() == path and not InputHarness.is_recording(), "stop gives the path")
+	press(key(KEY_J))
+	release(key(KEY_J))
+	check(HarnessRecording.read(path).size() == 3, "press, release and end")
+	var lines := FileAccess.get_file_as_string(path).strip_edges().split("\n")
+	print("  ", lines[0], "\n  ", lines[-1])
+	var about: Dictionary = JSON.parse_string(lines[0])
+	check(about.date_utc.begins_with(Time.get_date_string_from_system(true)) and about.godot != "" \
+		and about.ticks_per_second == Engine.physics_ticks_per_second and about.has_all(["max_fps", "window", "scene"]), "header")
+	var summary: Dictionary = JSON.parse_string(lines[-1])[4]
+	check(summary.inputs == 2 and summary.seconds > 0.0 and is_equal_approx(summary.average_fps, 10.0), "summary %s" % summary)
+	check(InputHarness.start_replay(path) and not InputHarness.start_recording(), "not while replaying")
+	InputHarness.stop_replay()
+	DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(path.get_base_dir())
+
+
+func test_recording_started_mid_walk() -> void:
+	press(key(KEY_W))
+	press(key(KEY_H))
+	send(axis(JOY_AXIS_RIGHT_X, 1.0))
+	InputHarness.start_recording()
+	await _ticks(3)
+	release(key(KEY_W))
+	await _ticks(2)
+	var path: String = InputHarness.stop_recording()
+	send(axis(JOY_AXIS_RIGHT_X, 0.0))
+	release(key(KEY_H))
+	log_.clear()
+	InputHarness.start_replay(path)
+	await _ticks(2)
+	check(InputHarness.get_vector(&"move") == Vector2.UP, "walks from the start")
+	await get_tree().physics_frame
+	check(InputHarness.get_look(&"look").x > 0.0, "and turns")
+	check(phases(&"hold") == "", "a held button is not pressed again")
+	await _ticks(2)
+	check(InputHarness.get_vector(&"move") == Vector2.ZERO, "and stops on time")
+	InputHarness.stop_replay()
+	DirAccess.remove_absolute(path)
+
+
+func test_replay_rejects_bad_files() -> void:
 	var path := "user://bad.jsonl"
 	var header := '{"input_harness":1,"ticks_per_second":%d}\n' % Engine.physics_ticks_per_second
 	var good := '[0,0,0,"axis",0,0,1.0]\n'
 	for bad: String in ["", "junk", '{"input_harness":9}\n' + good, header, header + "[1,2]\n",
 			header + '[0,0,0,"key",1]\n', header + '[0,0,0,"what",1]\n', header + '[0,0,"x","axis",0,0,1]\n']:
 		_write_file(path, bad)
-		check(not InputHarness.play_recording(path) and not InputHarness.is_replaying(), "refused: " + bad)
-	check(not InputHarness.play_recording("user://missing.jsonl"), "missing")
+		check(not InputHarness.start_replay(path) and not InputHarness.is_replaying(), "refused: " + bad)
+	check(not InputHarness.start_replay("user://missing.jsonl"), "missing")
 	_write_file(path, header + good + '[1,1,16667,"axi')
 	check(HarnessRecording.read(path).size() == 1, "a cut last line is dropped")
 	DirAccess.remove_absolute(path)

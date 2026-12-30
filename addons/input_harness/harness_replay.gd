@@ -1,7 +1,7 @@
 class_name HarnessReplay
 extends Node
 ## Plays a [HarnessRecording] back in place of live input. Made by
-## [method InputHarness.play_recording].
+## [method InputHarness.start_replay].
 ##
 ## Each input goes through Godot again on the physics tick it was recorded on, so
 ## controls and other nodes see it too. This node sits last in the tree, where it
