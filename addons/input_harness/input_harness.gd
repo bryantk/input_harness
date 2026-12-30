@@ -13,6 +13,8 @@ extends Node
 ## The player pressed something after [method start_rebind].
 ## Pass [param result] to [method apply_rebind], or ignore it. Null means cancelled.
 signal rebind_captured(result: HarnessRebind)
+## The recording ran out, or [method stop_replay] was called. Live input works again.
+signal replay_finished
 
 const CONFIG_SETTING := "input_harness/config_path"
 const DEFAULT_CONFIG := "res://addons/input_harness/default_config.tres"
@@ -62,6 +64,10 @@ var _dispatching := false
 var _lanes: Array[Array] = [[], []]
 var _rebinding: HarnessBinding
 var _rebind_context: StringName
+
+## Null unless recording or replaying. Never both.
+var _recording: HarnessRecording
+var _replay: HarnessReplay
 
 ## Replaced by tests to control time.
 var _clock: Callable = Time.get_ticks_usec
@@ -320,7 +326,122 @@ func load_config(new_config: HarnessConfig, bindings_path := DEFAULT_SAVE_PATH) 
 		load_bindings(bindings_path)
 	_rebuild()
 	_flush()
+	if config.record_input:
+		_start_recording()
+	else:
+		_stop_recording()
 	return true
+
+
+# --- Recording and replay --------------------------------------------------
+
+## The file being recorded. Empty until the first input, and when not recording.
+func get_recording_path() -> String:
+	return _recording.path if _recording != null else ""
+
+
+## Plays a recording in place of live input, or the newest one if no path is given.
+## Call it at the same point in the game where the recording started. For
+## [member HarnessConfig.record_input] that is the launch, so the main scene's
+## [code]_ready[/code]. Recording stops, and does not resume afterwards.
+func play_recording(path := "") -> bool:
+	_stop_recording()
+	stop_replay()
+	if path.is_empty():
+		path = HarnessRecording.latest()
+	if path.is_empty():
+		push_error("InputHarness: there is no recording to play.")
+		return false
+	var entries := HarnessRecording.read(path)
+	if entries.is_empty():
+		return false
+	_advance()
+	_let_go()
+	_replay = HarnessReplay.new(entries)
+	_restart_clock()
+	# The root cannot take children while the main scene is still being added.
+	get_tree().root.add_child.call_deferred(_replay)
+	_play_due.call_deferred(_replay)
+	return true
+
+
+func is_replaying() -> bool:
+	return _replay != null
+
+
+func stop_replay() -> void:
+	if _replay == null:
+		return
+	var replay := _replay
+	if replay.is_inside_tree():
+		replay.release_all()
+	if _replay != replay:
+		return  # A release made the game stop it already.
+	_advance()
+	_let_go()
+	_replay = null
+	_restart_clock()
+	replay.set_process_input(false)
+	replay.queue_free()
+	replay_finished.emit()
+
+
+## Runs after everything else in a tick, which is when live input for the next one arrives.
+func _play_due(replay: HarnessReplay) -> void:
+	while replay == _replay and replay.is_inside_tree():
+		var values := replay.take()
+		if values.is_empty():
+			break
+		match values[0]:
+			HarnessRecording.END:
+				pass
+			HarnessRecording.FOCUS_LOST:
+				_on_focus_lost()
+			HarnessRecording.PAD_LOST:
+				_on_pad_lost(int(values[1]))
+			_:
+				replay.send(HarnessRecording.decode(values))
+	if replay == _replay and replay.finished:
+		stop_replay()
+
+
+func _start_recording() -> void:
+	if _recording == null and _replay == null:
+		_recording = HarnessRecording.new(_now())
+
+
+func _stop_recording() -> void:
+	if _recording != null:
+		_recording.stop(_now())
+		_recording = null
+
+
+## Ends everything held by a device.
+func _let_go() -> void:
+	_axes.clear()
+	_cancel_where(func(state: State) -> bool: return state.source.kind != HarnessEvent.SourceKind.INJECTED)
+	_flush()
+
+
+func _now() -> int:
+	return _replay.now_usec() if _replay != null else _clock.call()
+
+
+func _restart_clock() -> void:
+	_last_usec = _now()
+	_last_process_usec = _last_usec
+
+
+func _is_key_held(code: int, physical: bool) -> bool:
+	if _replay != null:
+		return _replay.is_key_held(code, physical)
+	return Input.is_physical_key_pressed(code as Key) if physical else Input.is_key_pressed(code as Key)
+
+
+func _is_button_held(device: int, button: int) -> bool:
+	if _replay != null:
+		return _replay.is_button_held(device, button)
+	return Input.is_joy_button_pressed(device, button as JoyButton)
 
 
 # --- Rebinding -------------------------------------------------------------
@@ -411,7 +532,7 @@ func _enter_tree() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	process_priority = -1_000_000
 	process_physics_priority = -1_000_000
-	_last_usec = _clock.call()
+	_last_usec = _now()
 	_last_process_usec = _last_usec
 	get_window().window_input.connect(_on_window_input)
 	Input.joy_connection_changed.connect(_on_joy_connection_changed)
@@ -420,38 +541,52 @@ func _enter_tree() -> void:
 
 
 func _exit_tree() -> void:
+	_stop_recording()
 	get_window().window_input.disconnect(_on_window_input)
 	Input.joy_connection_changed.disconnect(_on_joy_connection_changed)
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
-		_advance()
-		_cancel_where(func(state: State) -> bool:
-			match state.source.kind:
-				HarnessEvent.SourceKind.INJECTED:
-					return false
-				HarnessEvent.SourceKind.GAMEPAD:
-					return Input.ignore_joypad_on_unfocused_application
-			return true)
-		_flush()
+	# A replay keeps going while the player looks at another window.
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and _replay == null:
+		if _recording != null:
+			_recording.add([HarnessRecording.FOCUS_LOST], _now())
+		_on_focus_lost()
+
+
+func _on_focus_lost() -> void:
+	_advance()
+	_cancel_where(func(state: State) -> bool:
+		match state.source.kind:
+			HarnessEvent.SourceKind.INJECTED:
+				return false
+			HarnessEvent.SourceKind.GAMEPAD:
+				return Input.ignore_joypad_on_unfocused_application
+		return true)
+	_flush()
 
 
 ## First look at every event, before any node or control can consume it. Releases
 ## are always seen here, so an action cannot stick.
 func _on_window_input(event: InputEvent) -> void:
+	if _replay != null and not _replay.sending:
+		if _replay.is_inside_tree():
+			_replay.stay_last()
+		return
+	if _recording != null:
+		_recording.add_event(event, _now())
 	_focus_moved = false
 	_feed(event, true)
 
 
 func _input(event: InputEvent) -> void:
-	if _rebinding != null and _capture(event):
+	if _rebinding != null and (_replay == null or _replay.sending) and _capture(event):
 		get_viewport().set_input_as_handled()
 
 
 ## Second look, only for events that no control used. New presses start here.
 func _unhandled_input(event: InputEvent) -> void:
-	if not _focus_moved:
+	if not _focus_moved and (_replay == null or _replay.sending):
 		_feed(event, false)
 
 
@@ -459,22 +594,33 @@ func _unhandled_input(event: InputEvent) -> void:
 func _physics_process(_delta: float) -> void:
 	_lane_seconds[PHYSICS] = 1.0 / Engine.physics_ticks_per_second
 	_run_lane(PHYSICS)
+	if _replay != null:
+		# Deferred twice, to come after what other nodes defer in this tick.
+		(func() -> void: _play_due.call_deferred(_replay)).call_deferred()
 
 
 func _process(_delta: float) -> void:
 	_focus_moved = false
-	var now: int = _clock.call()
+	var now: int = _now()
 	_lane_seconds[PROCESS] = minf((now - _last_process_usec) / 1e6, MAX_STEP)
 	_last_process_usec = now
 	_last_process_frame = Engine.get_process_frames()
 	_advance()
 	_flush()
 	_run_lane(PROCESS)
+	if _recording != null:
+		_recording.flush()
 
 
 func _on_joy_connection_changed(device: int, connected: bool) -> void:
-	if connected:
+	if connected or _replay != null:
 		return
+	if _recording != null:
+		_recording.add([HarnessRecording.PAD_LOST, device], _now())
+	_on_pad_lost(device)
+
+
+func _on_pad_lost(device: int) -> void:
 	var source := _device_source(HarnessEvent.SourceKind.GAMEPAD, device, device + 1)
 	_axes.erase(source.name)
 	_advance()
@@ -669,7 +815,7 @@ func _end(state: State, cancelled: bool) -> void:
 
 ## Moves the clock forward.
 func _advance() -> void:
-	var now: int = _clock.call()
+	var now: int = _now()
 	_seconds += clampf((now - _last_usec) / 1e6, 0.0, MAX_STEP)
 	_last_usec = now
 
@@ -883,16 +1029,16 @@ func _carry_over() -> void:
 	if _in_scheme(HarnessEvent.SourceKind.KEYBOARD):
 		var keyboard := _device_source(HarnessEvent.SourceKind.KEYBOARD, InputEvent.DEVICE_ID_KEYBOARD, 1)
 		for code in _by_physical:
-			if Input.is_physical_key_pressed(code as Key):
+			if _is_key_held(code, true):
 				_carry_movement(_by_physical[code], keyboard)
 		for code in _by_keycode:
-			if Input.is_key_pressed(code as Key):
+			if _is_key_held(code, false):
 				_carry_movement(_by_keycode[code], keyboard)
 	for source: Source in _sources.values():
 		if source.kind != HarnessEvent.SourceKind.GAMEPAD or not _in_scheme(source.kind):
 			continue
 		for button in _by_joy_button:
-			if Input.is_joy_button_pressed(source.device, button as JoyButton):
+			if _is_button_held(source.device, button):
 				_carry_movement(_by_joy_button[button], source)
 		if not _axes.has(source.name):
 			continue

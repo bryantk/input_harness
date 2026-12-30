@@ -2,7 +2,7 @@
 
 Dec 26, 2026
 
-The harness is a Godot 4.8 addon that sits between Godot’s raw input and game components. Every source, from keyboard to scripted input, becomes the same event with the same timing rules, so components never need to know what the player is holding. Version 0.5.0 is built and tested in Godot 4.8.
+The harness is a Godot 4.8 addon that sits between Godot’s raw input and game components. Every source, from keyboard to scripted input, becomes the same event with the same timing rules, so components never need to know what the player is holding. Version 0.6.0 is built and tested in Godot 4.8.
 
 ## How input flows
 
@@ -109,6 +109,14 @@ A game can switch files while running with `InputHarness.load_config(config)`. H
 - **Player rebindings** are saved as JSON in `user://`. The config is never changed during play. JSON is used because a Godot resource file can carry scripts, which is unsafe in a file players can edit or share.
 
 If the path is set but the file is missing or broken, the harness reports an error and uses the default config.
+
+## Recording and replay
+
+With `record_input` on in the config, every raw input is written to a text file with its physics tick, rendered frame and time, up to 5 MB. `play_recording()` puts the same input back in place of live input.
+
+- **Raw input is recorded, not actions,** so Godot controls replay too, and a recording still works after the actions change.
+- **Replay follows physics ticks.** Input enters at the end of the tick it was recorded on, which is when live input for the next tick arrives. Held time, cooldown and buffering use the recorded times.
+- **Recording stops at the limit** instead of dropping the oldest input, because a replay needs the beginning.
 
 ## Devices and mapping
 
@@ -221,7 +229,7 @@ The harness cannot remove delay from the hardware, the operating system or Godot
 
 ## Status
 
-- **Built:** events, sources, the config resource, contexts, focus, all delivery choices, `HoldRepeat`, buffering, cooldown, injection, and rebinding with saving.
+- **Built:** events, sources, the config resource, contexts, focus, recording and replay, all delivery choices, `HoldRepeat`, buffering, cooldown, injection, and rebinding with saving.
 - **Included:** a demo scene that lists live events, automated tests and a benchmark.
 - **Not yet done:** trying it with physical gamepads and on Windows and macOS.
 

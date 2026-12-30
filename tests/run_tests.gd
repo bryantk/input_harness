@@ -743,3 +743,198 @@ func test_focus_with_a_control_menu() -> void:
 	check(hero.heard == "jumpD jumpU ", "back in the game: " + hero.heard)
 	for node: Node in [hero, menu, button]:
 		node.free()
+
+
+# --- Recording and replay --------------------------------------------------
+
+## Logs the tick on which each thing happens, counted from [member start].
+class Witness extends Node:
+	var start := Engine.get_physics_frames()
+	var seen := []
+	func _init() -> void:
+		InputHarness.action(&"jump").on_physics(hear.bind("physics"))
+		InputHarness.action(&"move").triggered.connect(hear.bind("signal"))
+	func note(what: Variant) -> void:
+		seen.append([Engine.get_physics_frames() - start, what])
+	func hear(e: HarnessEvent, lane: String) -> void:
+		note([lane, e.action, e.phase, e.source, e.cancelled, e.vector, snappedf(e.held_time, 0.001)])
+	func _physics_process(_delta: float) -> void:
+		if InputHarness.consume(&"jump"):
+			note("consumed")
+		if InputHarness.get_vector(&"move") != Vector2.ZERO:
+			note(InputHarness.get_vector(&"move"))
+		if InputHarness.get_look(&"look") != Vector2.ZERO:
+			note("look")
+
+
+func _ticks(count: int) -> void:
+	for i in count:
+		await get_tree().physics_frame
+		now += 1_000_000 / Engine.physics_ticks_per_second
+	await get_tree().process_frame
+
+
+func _start_test_recording() -> void:
+	var recorded := _config()
+	recorded.record_input = true
+	InputHarness.load_config(recorded, "")
+
+
+func test_replay_matches_the_recording() -> void:
+	var edit := LineEdit.new()
+	add_child(edit)
+	edit.grab_focus()
+	await get_tree().process_frame
+	_start_test_recording()
+	var live := Witness.new()
+	add_child(live)
+	var typed := key(KEY_X)
+	typed.unicode = 120
+	press(typed)
+	release(typed)
+	edit.release_focus()
+	press(key(KEY_J))
+	await _ticks(3)
+	release(key(KEY_J))
+	send(axis(JOY_AXIS_LEFT_X, 0.7301))
+	press(key(KEY_J))  # A tap between two ticks.
+	release(key(KEY_J))
+	await _ticks(4)
+	var motion := InputEventMouseMotion.new()
+	motion.screen_relative = Vector2(5, 0)
+	motion.relative = Vector2(5, 0)
+	send(motion)
+	InputHarness.notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+	await _ticks(2)
+	Input.joy_connection_changed.emit(PAD_A, false)
+	press(key(KEY_W))  # Still held at the end.
+	await _ticks(3)
+	var path: String = InputHarness.get_recording_path()
+	var expected := live.seen.duplicate()
+	InputHarness.load_config(_config(), "")
+	live.free()
+	check(edit.text == "x" and expected.size() > 10, "recorded something: %s" % [expected])
+	release(key(KEY_W))
+	send(axis(JOY_AXIS_LEFT_X, 0.0))  # A LineEdit does not start editing while a direction is held.
+	await _ticks(1)
+
+	edit.text = ""
+	edit.grab_focus()
+	await get_tree().process_frame
+	var replayed := Witness.new()
+	add_child(replayed)
+	var done := [false]
+	InputHarness.replay_finished.connect(func() -> void: done[0] = true, CONNECT_ONE_SHOT)
+	check(InputHarness.play_recording(path), "plays")
+	await get_tree().process_frame
+	edit.release_focus()
+	press(key(KEY_D))  # Live input must change nothing.
+	send(axis(JOY_AXIS_LEFT_Y, 1.0))
+	for i in 60:
+		if done[0]:
+			break
+		await _ticks(1)
+	# The replay then lets go of W, which the recording had no release for.
+	var got := replayed.seen.slice(0, expected.size())
+	check(replayed.seen.size() == got.size() + 1, "one release at the end")
+	replayed.free()
+	check(done[0] and not InputHarness.is_replaying(), "finished")
+	check(edit.text == "x", "controls get recorded text: '%s'" % edit.text)
+	check(got == expected, "same on every tick\n  live   %s\n  replay %s" % [expected, got])
+	check(not InputHarness.is_down(&"move") and not Input.is_physical_key_pressed(KEY_W), "nothing stays held")
+	release(key(KEY_D))
+	press(key(KEY_J))
+	check(InputHarness.is_down(&"jump"), "live input is back")
+	release(key(KEY_J))
+	edit.free()
+	DirAccess.remove_absolute(path)
+
+
+func test_replay_blocks_live_input_everywhere() -> void:
+	_start_test_recording()
+	press(key(KEY_J))
+	await _ticks(20)
+	release(key(KEY_J))
+	var path: String = InputHarness.get_recording_path()
+	InputHarness.play_recording(path)
+	await _ticks(2)
+	log_.clear()
+	var button := Button.new()  # Joins the tree after the replay does.
+	get_tree().root.add_child(button)
+	button.grab_focus()
+	var pressed := [0]
+	button.pressed.connect(func() -> void: pressed[0] += 1)
+	press(key(KEY_ENTER))
+	release(key(KEY_ENTER))
+	press(key(KEY_H))
+	check(pressed[0] == 0 and log_.is_empty(), "controls and actions are both blocked")
+	release(key(KEY_H))
+	InputHarness.stop_replay()
+	press(key(KEY_ENTER))
+	release(key(KEY_ENTER))
+	check(pressed[0] == 1, "and work again after")
+	button.free()
+	DirAccess.remove_absolute(path)
+
+
+func test_recording_events_survive_the_file() -> void:
+	var click := mouse(MOUSE_BUTTON_RIGHT)
+	click.position = Vector2(12.25, 7)
+	click.double_click = true
+	click.shift_pressed = true
+	var touch := InputEventScreenTouch.new()
+	touch.index = 2
+	touch.pressed = true
+	touch.position = Vector2(3, 4)
+	var drag := InputEventScreenDrag.new()
+	drag.relative = Vector2(-1, 2)
+	var typed := key(KEY_Q, true)
+	typed.unicode = 233
+	typed.location = KEY_LOCATION_RIGHT
+	for event: InputEvent in [click, touch, drag, typed, pad(JOY_BUTTON_X), axis(JOY_AXIS_LEFT_X, -0.123456)]:
+		var values := HarnessRecording.encode(event)
+		var text := JSON.stringify(values, "", true, true)
+		var back := HarnessRecording.decode(JSON.parse_string(text))
+		check(back != null and back.get_class() == event.get_class() \
+			and HarnessRecording.encode(back) == values, text)
+
+
+func test_recording_stops_at_its_limit() -> void:
+	var recording := HarnessRecording.new()
+	var motion := InputEventMouseMotion.new()
+	motion.position = Vector2(1234, 567)
+	motion.relative = Vector2(-3, 2)
+	motion.screen_relative = Vector2(-3, 2)
+	motion.velocity = Vector2(-180.123, 120.456)
+	var count := 0
+	while not recording._stopped and count < 200_000:
+		recording.add_event(motion, count * 16_667)
+		count += 1
+	var size := FileAccess.get_file_as_bytes(recording.path).size()
+	print("  %d mouse moves in %d bytes" % [count, size])
+	check(size <= 5_000_000 and size > 4_999_000, "%d bytes" % size)
+	check(HarnessRecording.read(recording.path)[-1][3] == "end", "and still reads to the end")
+	DirAccess.remove_absolute(recording.path)
+
+
+func test_recording_is_off_by_default_and_rejects_bad_files() -> void:
+	press(key(KEY_J))
+	release(key(KEY_J))
+	check(InputHarness.get_recording_path() == "", "off by default")
+	var path := "user://bad.jsonl"
+	var header := '{"input_harness":1,"ticks_per_second":%d}\n' % Engine.physics_ticks_per_second
+	var good := '[0,0,0,"axis",0,0,1.0]\n'
+	for bad: String in ["", "junk", '{"input_harness":9}\n' + good, header, header + "[1,2]\n",
+			header + '[0,0,0,"key",1]\n', header + '[0,0,0,"what",1]\n', header + '[0,0,"x","axis",0,0,1]\n']:
+		_write_file(path, bad)
+		check(not InputHarness.play_recording(path) and not InputHarness.is_replaying(), "refused: " + bad)
+	check(not InputHarness.play_recording("user://missing.jsonl"), "missing")
+	_write_file(path, header + good + '[1,1,16667,"axi')
+	check(HarnessRecording.read(path).size() == 1, "a cut last line is dropped")
+	DirAccess.remove_absolute(path)
+
+
+func _write_file(path: String, text: String) -> void:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(text)
+	file.close()

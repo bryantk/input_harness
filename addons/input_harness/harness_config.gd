@@ -10,6 +10,10 @@ enum Scheme { KEYBOARD_MOUSE = 1, GAMEPAD = 2, BOTH = 3 }
 @export var contexts: Array[HarnessContext] = []
 @export var starting_contexts: Array[StringName] = []
 @export var scheme := Scheme.BOTH
+## Write all input to a file in [code]user://input_recordings[/code], up to 5 MB, for
+## [code]InputHarness.play_recording()[/code]. This includes any text the player types,
+## such as passwords.
+@export var record_input := false
 
 
 ## Returns one message per problem. An empty result means the config is valid.

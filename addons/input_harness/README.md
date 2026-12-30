@@ -85,6 +85,24 @@ InputHarness.inject(&"jump", false)                         # Release
 InputHarness.inject(&"move", Vector2.RIGHT, &"injected_2")  # Any source name
 ```
 
+## Record and replay
+
+Turn on `record_input` in the config to write all input to a file in `user://input_recordings/`, one file per run. Then play a recording back instead of live input:
+
+```gdscript
+func _ready() -> void:  # Of the main scene, because recording starts at launch
+	InputHarness.play_recording()  # The newest, or pass a path
+	await InputHarness.replay_finished
+```
+
+- Each line of the file holds the physics tick, rendered frame and time in microseconds, counted from the start, then the raw input.
+- A file stops at 5 MB. That is about 63,000 mouse moves, or 17 minutes of constant movement at 60 fps. Keys and buttons alone last far longer. Old files are not deleted.
+- Input goes back in on the physics tick it was recorded on, at any frame rate, and passes through Godot as normal, so menus and text fields replay too. Live input is blocked until the end, or until `stop_replay()`.
+- The game itself must repeat as well: seed random numbers, and keep gameplay in `_physics_process`. Use the same config, bindings, window size and physics tick rate.
+- Not covered: `inject()` calls, trackpad gestures, separate native windows, and the real mouse still causing hover effects during a replay.
+
+**Recordings contain everything typed, including passwords.** Leave this off in builds for players unless they have agreed to it.
+
 ## Contexts, pausing and rebinding
 
 - `set_context(&"menu", true)` switches a group of bindings on or off. All active contexts work together.
