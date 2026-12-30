@@ -9,7 +9,7 @@ extends Node
 ## Needs the input_harness addon.
 
 ## The harness event, forwarded with the output it was locked to. Each hold gives one
-## DOWN, any RETRIGGERs, then one UP, all with the same output unless [signal relocked].
+## DOWN, then one UP, both with the same output unless [signal relocked].
 signal triggered(event: HarnessEvent, output: Variant)
 ## A held axis or vector clearly changed direction, so its output was worked out again.
 signal relocked(action: StringName, source: StringName, output: Variant)
@@ -105,9 +105,6 @@ func _on_event(event: HarnessEvent) -> void:
 			hold.reference = event.vector
 			hold.output = _resolve(event.action, event.vector)
 			_holds.append(hold)
-		HarnessEvent.Phase.RETRIGGER:
-			if not can_process():
-				return
 		HarnessEvent.Phase.UP:
 			_holds.erase(hold)
 	if hold != null:

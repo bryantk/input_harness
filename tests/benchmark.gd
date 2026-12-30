@@ -12,7 +12,6 @@ func _ready() -> void:
 	for i in 64:
 		var item := HarnessAction.new()
 		item.name = StringName("action_%d" % i)
-		item.retrigger_enabled = true
 		config.actions.append(item)
 	config.contexts = [context]
 	config.starting_contexts = [&"all"]

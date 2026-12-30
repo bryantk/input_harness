@@ -26,8 +26,6 @@ func validate() -> PackedStringArray:
 		kinds[action.name] = action.kind
 		if action.release_threshold > action.press_threshold:
 			problems.append("Action '%s': release_threshold is above press_threshold." % action.name)
-		if action.retrigger_interval < 0.01:
-			problems.append("Action '%s': retrigger_interval must be at least 0.01 s." % action.name)
 	var names := {}
 	for i in contexts.size():
 		var context := contexts[i]

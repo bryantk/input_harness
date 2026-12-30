@@ -4,13 +4,11 @@ extends RefCounted
 ##
 ## The same object is handed to every listener, so treat it as read-only.
 
-enum Phase { DOWN, RETRIGGER, UP }
+enum Phase { DOWN, UP }
 enum SourceKind { KEYBOARD, MOUSE, GAMEPAD, TOUCH, INJECTED }
 
 var action: StringName
 var phase: Phase
-## 0 on DOWN, then 1, 2, 3... for each RETRIGGER. UP carries the final total.
-var count: int
 
 ## Which device this came from, such as [code]&"keyboard_1"[/code] or [code]&"gamepad_5"[/code].
 var source: StringName
@@ -39,5 +37,5 @@ var cancelled: bool
 
 
 func _to_string() -> String:
-	return "%s %s #%d from %s%s" % [
-		action, Phase.keys()[phase], count, source, " (cancelled)" if cancelled else ""]
+	return "%s %s from %s%s" % [
+		action, Phase.keys()[phase], source, " (cancelled)" if cancelled else ""]

@@ -27,7 +27,6 @@ var config: HarnessConfig
 var _actions: Dictionary[StringName, HarnessAction] = {}
 var _listeners: Dictionary[StringName, HarnessListener] = {}
 var _states: Dictionary[StringName, Dictionary] = {}
-var _held: Array[State] = []
 var _look_states: Array[State] = []
 var _sources: Dictionary[StringName, Source] = {}
 var _device_sources: Dictionary[int, Source] = {}
@@ -79,9 +78,7 @@ class State:
 	var down := false
 	## Pressed, but not accepted. Ignored until released.
 	var rejected := false
-	var count := 0
 	var started := 0.0
-	var next_due := 0.0
 	var last_press := -INF
 	var down_frame := 0
 	var consumable := false
@@ -112,16 +109,6 @@ func is_down(action_name: StringName, source: StringName = &"") -> bool:
 		if state.down:
 			return true
 	return false
-
-
-## How many times the current hold has retriggered. 0 when up. For components that
-## read state instead of listening.
-func get_retrigger_count(action_name: StringName, source: StringName = &"") -> int:
-	var best := 0
-	for state: State in _find(action_name, source):
-		if state.down:
-			best = maxi(best, state.count)
-	return best
 
 
 ## 0 to 1.
@@ -245,7 +232,6 @@ func load_config(new_config: HarnessConfig, bindings_path := DEFAULT_SAVE_PATH) 
 	config = new_config
 	_actions.clear()
 	_states.clear()
-	_held.clear()
 	_look_states.clear()
 	_rebinding = null
 	for item in config.actions:
@@ -576,10 +562,8 @@ func _begin(state: State) -> void:
 		state.rejected = true
 		return
 	state.down = true
-	state.count = 0
 	state.started = now
 	state.last_press = now
-	state.next_due = now + state.action.retrigger_delay
 	state.down_frame = Engine.get_physics_frames()
 	state.consumable = true
 	# Counters move on before each physics tick and after each rendered frame.
@@ -587,35 +571,21 @@ func _begin(state: State) -> void:
 	state.press_process = Engine.get_process_frames()
 	if _last_process_frame == state.press_process:
 		state.press_process += 1
-	_held.append(state)
-	_queue(state, HarnessEvent.Phase.DOWN, now, false)
+	_queue(state, HarnessEvent.Phase.DOWN, false)
 
 
 func _end(state: State, cancelled: bool) -> void:
 	state.down = false
 	if cancelled:
 		state.consumable = false
-	_held.erase(state)
-	_queue(state, HarnessEvent.Phase.UP, _seconds, cancelled)
+	_queue(state, HarnessEvent.Phase.UP, cancelled)
 
 
-## Moves the clocks forward and queues every retrigger that has fallen due.
+## Moves the clock forward.
 func _advance() -> void:
 	var now: int = _clock.call()
-	var step := clampf((now - _last_usec) / 1e6, 0.0, MAX_STEP)
+	_seconds += clampf((now - _last_usec) / 1e6, 0.0, MAX_STEP)
 	_last_usec = now
-	if step <= 0.0:
-		return
-	_seconds += step
-	for state in _held:
-		var settings := state.action
-		if not settings.retrigger_enabled:
-			continue
-		while state.next_due <= _seconds \
-				and (settings.retrigger_limit == 0 or state.count < settings.retrigger_limit):
-			state.count += 1
-			_queue(state, HarnessEvent.Phase.RETRIGGER, state.next_due, false)
-			state.next_due += settings.retrigger_interval
 
 
 func _cancel_where(test: Callable) -> void:
@@ -636,11 +606,10 @@ func _drop_input(binding: HarnessBinding) -> void:
 
 # --- Events ----------------------------------------------------------------
 
-func _queue(state: State, phase: HarnessEvent.Phase, at: float, cancelled: bool) -> void:
+func _queue(state: State, phase: HarnessEvent.Phase, cancelled: bool) -> void:
 	var event := HarnessEvent.new()
 	event.action = state.action.name
 	event.phase = phase
-	event.count = state.count
 	event.source = state.source.name
 	event.source_kind = state.source.kind
 	event.source_index = state.source.index
@@ -648,7 +617,7 @@ func _queue(state: State, phase: HarnessEvent.Phase, at: float, cancelled: bool)
 	event.physics_frame = Engine.get_physics_frames()
 	event.process_frame = Engine.get_process_frames()
 	event.down_frame = state.down_frame
-	event.held_time = at - state.started
+	event.held_time = _seconds - state.started
 	event.time_usec = _last_usec
 	event.strength = 0.0 if phase == HarnessEvent.Phase.UP else state.strength
 	event.vector = state.value

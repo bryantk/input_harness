@@ -8,6 +8,8 @@ const DIRECTIONS: Dictionary[StringName, Vector2] = {
 
 @export var stepper: RadialStepper
 
+var _repeat := HoldRepeat.new()
+
 
 func _ready() -> void:
 	for action_name in DIRECTIONS:
@@ -15,10 +17,14 @@ func _ready() -> void:
 
 
 func _on_direction(event: HarnessEvent) -> void:
+	_repeat.feed(event)
 	match event.phase:
 		HarnessEvent.Phase.DOWN:
 			stepper.press(stepper.get_turn_toward(DIRECTIONS[event.action]), event.action)
-		HarnessEvent.Phase.RETRIGGER:
-			stepper.repeat(event.action)
 		HarnessEvent.Phase.UP:
 			stepper.release(event.action)
+
+
+func _physics_process(delta: float) -> void:
+	if _repeat.tick(delta) > 0:
+		stepper.repeat(_repeat.action)

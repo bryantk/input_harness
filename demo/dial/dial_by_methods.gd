@@ -8,19 +8,17 @@ const DIRECTIONS: Dictionary[StringName, Vector2] = {
 
 @export var stepper: RadialStepper
 
-var _counts: Dictionary[StringName, int] = {}
+var _repeat := HoldRepeat.new()
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	for action_name in DIRECTIONS:
 		# consume() also catches a tap that was released before this tick.
 		if InputHarness.consume(action_name):
 			stepper.press(stepper.get_turn_toward(DIRECTIONS[action_name]), action_name)
-			_counts[action_name] = 0
+			_repeat.press(action_name)
 		if not InputHarness.is_down(action_name):
 			stepper.release(action_name)
-			continue
-		var count := InputHarness.get_retrigger_count(action_name)
-		if count > _counts.get(action_name, 0):
-			stepper.repeat(action_name)
-		_counts[action_name] = count
+			_repeat.release(action_name)
+	if _repeat.tick(delta) > 0:
+		stepper.repeat(_repeat.action)

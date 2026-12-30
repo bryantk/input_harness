@@ -22,17 +22,35 @@ func _ready() -> void:
 func _on_fire(event: HarnessEvent) -> void:
 	match event.phase:
 		HarnessEvent.Phase.DOWN: start_charge()
-		HarnessEvent.Phase.RETRIGGER: add_charge(event.count)
 		HarnessEvent.Phase.UP: release_charge(event.held_time)
 ```
 
-The harness does all its work in `_process`, in real time. `on_physics` only holds an event until the next physics tick. Repeats, held time and look ignore `Engine.time_scale`, so a component that should slow down applies the time scale itself.
+The harness does all its work in `_process`, in real time. `on_physics` only holds an event until the next physics tick. Held time and look ignore `Engine.time_scale`, so a component that should slow down applies the time scale itself.
 
-Or read state in either tick: `is_down()`, `get_retrigger_count()`, `get_strength()`, `get_axis()`, `get_vector()`, `get_look()` and `consume()`.
+Or read state in either tick: `is_down()`, `get_strength()`, `get_axis()`, `get_vector()`, `get_look()` and `consume()`.
+
+## Repeat while held
+
+The harness only reports down and up. A component that wants repeats adds its own `HoldRepeat`, with its own timing:
+
+```gdscript
+var _repeat := HoldRepeat.new(0.4, 0.1)  # First repeat after 0.4 s, then every 0.1 s
+
+func _on_direction(event: HarnessEvent) -> void:
+	_repeat.feed(event)
+	if event.phase == HarnessEvent.Phase.DOWN:
+		move_cursor(event.action)
+
+func _physics_process(delta: float) -> void:
+	for i in _repeat.tick(delta):
+		move_cursor(_repeat.action)
+```
+
+The newest press repeats. Repeats run on the component's own delta, so they stop when it is paused and slow down with `Engine.time_scale`.
 
 ## Sources
 
-Every event has a `source`, such as `&"keyboard_1"`, `&"mouse_1"` or `&"gamepad_5"`. Each source holds an action separately, with its own count and its own up. State calls take an optional source: `InputHarness.is_down(&"jump", &"gamepad_2")`.
+Every event has a `source`, such as `&"keyboard_1"`, `&"mouse_1"` or `&"gamepad_5"`. Each source holds an action separately, with its own down and up. State calls take an optional source: `InputHarness.is_down(&"jump", &"gamepad_2")`.
 
 Godot 4.8 reports every keyboard as one device and every mouse as one device, so they arrive as `keyboard_1` and `mouse_1`. Gamepads are told apart.
 

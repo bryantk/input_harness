@@ -8,7 +8,7 @@ The harness is a Godot 4.8 addon that sits between Godot’s raw input and game 
 
 1. **Receive.** Godot hands raw events to one autoload, `InputHarness`. Operating system key repeats are dropped, because their rate depends on the player’s system settings.
 2. **Map.** The harness looks up which actions the key, button or axis is bound to in the active contexts, such as `gameplay` or `menu`.
-3. **Record.** Each change becomes one event, with its time and frame numbers, in arrival order. Retriggers join the same list when they fall due.
+3. **Record.** Each change becomes one event, with its time and frame numbers, in arrival order.
 4. **Deliver.** Every listener gets the same events in the same order, at the moment that listener chose.
 
 The harness does all of its work in `_process`, in real time, so input stays quick at any physics rate or game speed. It also reads input as normal while the game is paused. Physics ticks, slow motion and pausing are for components to handle. Godot still calls signal methods on paused nodes, so a component that should stop checks can\_process() first.
@@ -26,21 +26,20 @@ The component decides when it hears about input. The harness offers every option
 | Normal tick: `on_process(method)` | At the start of the next rendered frame | Cameras, visual effects |
 | Reading state: `is_down()`, `get_vector()` | Whenever it asks, in either tick | Continuous movement and aiming |
 
-One action can have listeners of every kind at once. They all see the same phases and counts; only the moment of delivery differs. The frame numbers on an event say when it was triggered, so a component can tell if it was delivered later.
+One action can have listeners of every kind at once. They all see the same phases; only the moment of delivery differs. The frame numbers on an event say when it was triggered, so a component can tell if it was delivered later.
 
 If several events happen between two ticks, a tick listener receives all of them in order. For physics listeners, the harness only holds each event until the next physics tick. It does no input work there.
 
-### Retrigger timing
+### Repeats
 
-Retriggers fall due by real elapsed time and are checked every rendered frame. They ignore the game’s time scale, so a component that should repeat more slowly in slow motion handles that itself. That gives one shared count, whichever tick a component uses. After a long stall, at most 0.25 s of retriggers are caught up, so a frozen frame does not cause a burst.
+The harness does not repeat a held input, because most listeners do not want it. A component that does creates its own `HoldRepeat` with its own delay and interval, passes it every event and asks it once per tick how many repeats fell due. It follows that component’s delta, so pausing and slow motion apply. After a stall, at most 0.25 s of repeats are caught up.
 
 ## What each event carries
 
 | Field | Meaning |
 | --- | --- |
 | `action` | Name of the action, such as `jump` |
-| `phase` | `DOWN`, `RETRIGGER` or `UP` |
-| `count` | 0 on down, then 1, 2, 3 for each retrigger; up carries the final total |
+| `phase` | `DOWN` or `UP` |
 | `physics_frame`, `process_frame` | Frame on which the event was triggered |
 | `down_frame` | Physics frame of the original press |
 | `held_time` | Seconds since the press |
@@ -52,7 +51,7 @@ Retriggers fall due by real elapsed time and are checked every rendered frame. T
 
 ### Every event is keyed to its source
 
-Each device holds an action separately, with its own count. Two gamepads pressing `jump` are two holds. For each source, a listener always sees one down, any retriggers, then exactly one up.
+Each device holds an action separately. Two gamepads pressing `jump` are two holds. For each source, a listener always sees one down, then exactly one up.
 
 The harness has no idea of players. A separate component can map sources to players for local multiplayer. State calls take an optional source, such as `is_down(&"jump", &"gamepad_2")`.
 
@@ -64,10 +63,6 @@ Each action is a named resource with its own settings, editable in the inspector
 
 | Setting | What it does | Proposed default |
 | --- | --- | --- |
-| `retrigger_enabled` | Repeat while held | Off |
-| `retrigger_delay` | Wait before the first repeat | 0.4 s |
-| `retrigger_interval` | Time between repeats | 0.1 s |
-| `retrigger_limit` | Stop after this many; 0 is unlimited | 0 |
 | `press_threshold` | Analog strength that counts as down | 0.5 |
 | `release_threshold` | Analog strength that counts as up; the gap stops flicker | 0.4 |
 | `cooldown` | Minimum time between accepted presses | 0 s |
@@ -112,11 +107,11 @@ The game picks a control scheme at startup: keyboard and mouse, gamepad, or both
 
 | Kind | Example | How a component uses it |
 | --- | --- | --- |
-| Button | `jump`, `fire` | Events with phase and count, or current state |
+| Button | `jump`, `fire` | Events with a phase, or current state |
 | Axis | `throttle`, `zoom` | A value from -1 to 1 |
 | Vector | `move`, `look` | A 2D value |
 
-An axis or vector can also emit down, retrigger and up when it crosses its press and release thresholds. That lets a held stick step through a menu like a held arrow key.
+An axis or vector can also emit down and up when it crosses its press and release thresholds. That lets a stick step through a menu like an arrow key.
 
 ### How each input is handled
 
@@ -125,7 +120,7 @@ An axis or vector can also emit down, retrigger and up when it crosses its press
 | Keys | Bound by physical position, so WASD stays in the same place on every layout. Rebinding screens show the letter on the player’s own keyboard. |
 | Modifier combinations | `Ctrl+S` wins over `S` when both are bound. A plain `W` still works while Shift is held. |
 | Mouse buttons | Same as keys. |
-| Mouse wheel | Each notch is a complete tap: one down and one up. It cannot be held, so it never retriggers. |
+| Mouse wheel | Each notch is a complete tap: one down and one up. It cannot be held. |
 | Mouse movement | Summed separately for each physics tick and each normal tick, using Godot’s unscaled `screen_relative`, so sensitivity does not change with resolution. |
 | Gamepad buttons | Bound by position, so the bottom button is Cross on PlayStation, A on Xbox and B on Nintendo. |
 | Triggers | An axis from 0 to 1 that can also act as a button through the thresholds. |
@@ -187,7 +182,6 @@ func _ready() -> void:
 func _on_fire(event: HarnessEvent) -> void:
     match event.phase:
         HarnessEvent.Phase.DOWN: start_charge(event.physics_frame)
-        HarnessEvent.Phase.RETRIGGER: add_charge(event.count)
         HarnessEvent.Phase.UP: release_charge(event.held_time)
 
 func _on_pause(event: HarnessEvent) -> void:
@@ -206,17 +200,17 @@ Continuous values such as sticks and mouse motion are read as state, in whicheve
 
 Each guarantee gets an automated test that feeds the same scenario through every source type and compares the results.
 
-- **Same behaviour.** The same input timeline gives the same events and counts from every source.
+- **Same behaviour.** The same input timeline gives the same events from every source.
 - **No lost taps.** Fast press and release pairs arrive in order, even when both happen between two ticks.
 - **No stuck inputs.** Losing focus or a device always produces an up.
-- **Frame rate independence.** Retriggers follow elapsed time, so 30 fps and 240 fps repeat at the same rate. Godot reports a release once per frame, so a hold that ends right as a retrigger falls due can differ by one.
-- **Known cost.** With 64 actions and 4 gamepads, a rendered frame averaged 0.016 ms with 16 repeating actions held, and 0.25 ms with all 256 held. The 0.1 ms budget holds for ordinary play but not for that extreme. Measured on a cloud machine.
+- **Frame rate independence.** `HoldRepeat` follows elapsed time, so 30 fps and 240 fps repeat at the same rate.
+- **Known cost.** With 64 actions on 4 gamepads, a rendered frame averaged 0.001 ms however many were held, measured with `tests/benchmark.tscn`.
 
 The harness cannot remove delay from the hardware, the operating system or Godot itself. It guarantees what happens after Godot hands the event over.
 
 ## Status
 
-- **Built:** events, sources, the config resource, contexts, all delivery choices, retriggers, buffering, cooldown, injection, and rebinding with saving.
+- **Built:** events, sources, the config resource, contexts, all delivery choices, `HoldRepeat`, buffering, cooldown, injection, and rebinding with saving.
 - **Included:** a demo scene that lists live events, automated tests and a benchmark.
 - **Not yet done:** trying it with physical gamepads and on Windows and macOS.
 

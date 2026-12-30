@@ -9,7 +9,6 @@
 resource_name = "dial_up"
 script = ExtResource("1_hqiuc")
 name = &"dial_up"
-retrigger_enabled = true
 press_threshold = 0.7
 release_threshold = 0.5
 
@@ -17,7 +16,6 @@ release_threshold = 0.5
 resource_name = "dial_right"
 script = ExtResource("1_hqiuc")
 name = &"dial_right"
-retrigger_enabled = true
 press_threshold = 0.7
 release_threshold = 0.5
 
@@ -25,7 +23,6 @@ release_threshold = 0.5
 resource_name = "dial_down"
 script = ExtResource("1_hqiuc")
 name = &"dial_down"
-retrigger_enabled = true
 press_threshold = 0.7
 release_threshold = 0.5
 
@@ -33,7 +30,6 @@ release_threshold = 0.5
 resource_name = "dial_left"
 script = ExtResource("1_hqiuc")
 name = &"dial_left"
-retrigger_enabled = true
 press_threshold = 0.7
 release_threshold = 0.5
 

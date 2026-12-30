@@ -9,6 +9,8 @@ const DIRECTIONS: Dictionary[StringName, Vector2] = {
 @export var stepper: RadialStepper
 @export var hold_lock: HoldLock
 
+var _repeat := HoldRepeat.new()
+
 
 func _ready() -> void:
 	hold_lock.resolver = func(action: StringName, _vector: Vector2) -> int:
@@ -17,10 +19,14 @@ func _ready() -> void:
 
 
 func _on_triggered(event: HarnessEvent, turn: int) -> void:
+	_repeat.feed(event)
 	match event.phase:
 		HarnessEvent.Phase.DOWN:
 			stepper.press(turn, event.action)
-		HarnessEvent.Phase.RETRIGGER:
-			stepper.repeat(event.action)
 		HarnessEvent.Phase.UP:
 			stepper.release(event.action)
+
+
+func _physics_process(delta: float) -> void:
+	if _repeat.tick(delta) > 0:
+		stepper.repeat(_repeat.action)

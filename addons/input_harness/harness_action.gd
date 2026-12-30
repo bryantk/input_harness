@@ -7,16 +7,6 @@ enum Kind { BUTTON, AXIS, VECTOR }
 @export var name: StringName
 @export var kind := Kind.BUTTON
 
-@export_group("Retrigger", "retrigger_")
-## Repeat while held.
-@export var retrigger_enabled := false
-## Seconds before the first repeat.
-@export_range(0.0, 5.0, 0.01, "or_greater", "suffix:s") var retrigger_delay := 0.4
-## Seconds between repeats.
-@export_range(0.01, 5.0, 0.01, "or_greater", "suffix:s") var retrigger_interval := 0.1
-## Stop after this many repeats. 0 is unlimited.
-@export_range(0, 100, 1, "or_greater") var retrigger_limit := 0
-
 @export_group("Press")
 ## Strength that counts as down.
 @export_range(0.0, 1.0, 0.01) var press_threshold := 0.5

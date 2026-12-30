@@ -14,8 +14,8 @@ func _ready() -> void:
 
 
 func _on_event(event: HarnessEvent) -> void:
-	_lines.push_front("%-10s %-10s count %-3d %-12s held %.2f s   physics %d   frame %d%s" % [
-		event.action, HarnessEvent.Phase.keys()[event.phase], event.count, event.source,
+	_lines.push_front("%-10s %-10s %-12s held %.2f s   physics %d   frame %d%s" % [
+		event.action, HarnessEvent.Phase.keys()[event.phase], event.source,
 		event.held_time, event.physics_frame, event.process_frame,
 		"   cancelled" if event.cancelled else ""])
 	_lines.resize(mini(_lines.size(), LINES))

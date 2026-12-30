@@ -42,9 +42,6 @@ func _config() -> HarnessConfig:
 	c.actions = [_action(&"move", 2), _action(&"look", 2), _action(&"jump"), _action(&"fire"),
 		_action(&"hold"), _action(&"cool"), _action(&"save"), _action(&"plain_s"),
 		_action(&"next"), _action(&"ui"), _action(&"menu")]
-	for a in c.actions:
-		if a.name in [&"fire", &"hold"]:
-			a.retrigger_enabled = true
 	c.actions[2].buffer_time = 0.1
 	c.actions[5].cooldown = 0.5
 	c.actions[9].ignore_ui = true
@@ -146,7 +143,7 @@ func phases(n: StringName) -> String:
 	var text := ""
 	for e in log_:
 		if e.action == n:
-			text += "DRU"[e.phase]
+			text += "DU"[e.phase]
 	return text
 
 
@@ -166,32 +163,40 @@ func test_same_events_from_every_source() -> void:
 			2: InputHarness.inject(&"fire", false)
 			3: InputHarness.inject(&"fire", 0.0, &"keyboard_2")
 		runs.append(log_.map(func(e: HarnessEvent) -> Array:
-			return [e.phase, e.count, snappedf(e.held_time, 0.001), e.strength, e.cancelled]))
-	check(runs[0] == [[0, 0, 0.0, 1.0, false], [1, 1, 0.4, 1.0, false], [1, 2, 0.5, 1.0, false],
-		[1, 3, 0.6, 1.0, false], [2, 3, 0.65, 0.0, false]], "timeline %s" % [runs[0]])
+			return [e.phase, snappedf(e.held_time, 0.001), e.strength, e.cancelled]))
+	check(runs[0] == [[0, 0.0, 1.0, false], [1, 0.65, 0.0, false]], "timeline %s" % [runs[0]])
 	for i in range(1, 4):
 		check(runs[i] == runs[0], "source %d differs: %s" % [i, runs[i]])
 
 
-func test_retrigger_count_ignores_frame_rate() -> void:
+func test_hold_repeat() -> void:
 	for step: float in [1.0 / 240.0, 1.0 / 60.0, 1.0 / 30.0, 0.2]:
-		log_.clear()
-		press(key(KEY_H))
-		wait(1.05, step)
-		release(key(KEY_H))
-		check(phases(&"hold") == "DRRRRRRRU", "step %.4f gave %s" % [step, phases(&"hold")])
-		check(log_[-1].count == 7, "final count")
+		var repeat := HoldRepeat.new(0.4, 0.1)
+		press_into(repeat, &"a", &"pad")
+		var total := 0
+		for i in roundi(1.0 / step):
+			total += repeat.tick(step)
+		check(total == 7, "step %.4f gave %d" % [step, total])
+	var held := HoldRepeat.new(0.4, 0.1)
+	check(held.tick(1.0) == 0, "nothing held")
+	press_into(held, &"a", &"pad")
+	held.tick(0.2)
+	held.tick(0.19)
+	check(held.tick(5.0) <= 3, "a stall is capped")
+	press_into(held, &"b", &"pad")
+	check(held.tick(0.2) == 0 and held.action == &"b", "a new press waits again")
+	held.release(&"a", &"pad")
+	held.release(&"b", &"other")
+	check(held.action == &"b", "only its own release stops it")
+	held.release(&"b", &"pad")
+	check(held.tick(0.25) == 0 and held.action.is_empty(), "released")
 
 
-func test_stall_is_capped() -> void:
-	press(key(KEY_H))
-	wait(0.4)
-	log_.clear()
-	now += 5_000_000
-	InputHarness._advance()
-	InputHarness._flush()
-	check(log_.size() <= 3, "burst of %d" % log_.size())
-	release(key(KEY_H))
+func press_into(repeat: HoldRepeat, action: StringName, source: StringName) -> void:
+	var event := HarnessEvent.new()
+	event.action = action
+	event.source = source
+	repeat.feed(event)
 
 
 func test_sources_are_separate() -> void:
@@ -388,30 +393,8 @@ func test_time_scale_is_ignored() -> void:
 		press(key(KEY_H))
 		wait(1.05)
 		release(key(KEY_H))
-		check(phases(&"hold") == "DRRRRRRRU", "scale %s: %s" % [time_scale, phases(&"hold")])
+		check(phases(&"hold") == "DU", "scale %s: %s" % [time_scale, phases(&"hold")])
 		check(is_equal_approx(log_[-1].held_time, 1.05), "held time is real")
-
-
-func test_retriggers_come_from_process() -> void:
-	var in_physics := [0]
-	InputHarness.action(&"hold").triggered.connect(func(_e: HarnessEvent) -> void:
-		if Engine.is_in_physics_frame():
-			in_physics[0] += 1)
-	var ticker := Ticker.new()
-	ticker.tests = self
-	add_child(ticker)
-	press(key(KEY_H))
-	while log_.size() < 12:
-		await get_tree().process_frame
-	ticker.free()
-	release(key(KEY_H))
-	check(in_physics[0] == 0, "%d events from the physics tick" % in_physics[0])
-
-
-class Ticker extends Node:
-	var tests: Node
-	func _physics_process(_delta: float) -> void:
-		tests.now += 50_000
 
 
 func test_pause_changes_nothing() -> void:
@@ -421,7 +404,7 @@ func test_pause_changes_nothing() -> void:
 	get_tree().paused = true
 	wait(0.55)
 	release(key(KEY_H))
-	check(phases(&"hold") == "DRRU", "held into a pause: " + phases(&"hold"))
+	check(phases(&"hold") == "DU", "held into a pause: " + phases(&"hold"))
 	press(key(KEY_SPACE))
 	wait(0.05)
 	check(InputHarness.is_down(&"jump") and InputHarness.consume(&"jump"), "pressed while paused")
@@ -431,7 +414,7 @@ func test_pause_changes_nothing() -> void:
 	send(axis(JOY_AXIS_LEFT_X, 0.0))
 	for i in 3:
 		await get_tree().physics_frame
-	check(physics[0] == 4, "physics listeners still hear: %d" % physics[0])
+	check(physics[0] == 2, "physics listeners still hear: %d" % physics[0])
 
 
 func test_nothing_sticks() -> void:
@@ -528,7 +511,7 @@ func test_reentrant_listener_keeps_order() -> void:
 			InputHarness.inject(&"cool", false))
 	press(key(KEY_SPACE))
 	release(key(KEY_SPACE))
-	check(log_.map(func(e: HarnessEvent) -> String: return String(e.action) + "DRU"[e.phase])
+	check(log_.map(func(e: HarnessEvent) -> String: return String(e.action) + "DU"[e.phase])
 		== ["jumpD", "coolD", "coolU", "jumpU"], "order")
 
 

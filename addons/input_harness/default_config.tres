@@ -27,7 +27,6 @@ buffer_time = 0.1
 resource_name = "fire"
 script = ExtResource("1_sro5x")
 name = &"fire"
-retrigger_enabled = true
 
 [sub_resource type="Resource" id="Resource_12ena"]
 resource_name = "next_item"
@@ -43,25 +42,21 @@ name = &"pause"
 resource_name = "menu_up"
 script = ExtResource("1_sro5x")
 name = &"menu_up"
-retrigger_enabled = true
 
 [sub_resource type="Resource" id="Resource_0smjk"]
 resource_name = "menu_down"
 script = ExtResource("1_sro5x")
 name = &"menu_down"
-retrigger_enabled = true
 
 [sub_resource type="Resource" id="Resource_24v24"]
 resource_name = "menu_left"
 script = ExtResource("1_sro5x")
 name = &"menu_left"
-retrigger_enabled = true
 
 [sub_resource type="Resource" id="Resource_4a5sk"]
 resource_name = "menu_right"
 script = ExtResource("1_sro5x")
 name = &"menu_right"
-retrigger_enabled = true
 
 [sub_resource type="Resource" id="Resource_15hdc"]
 resource_name = "menu_accept"

@@ -157,8 +157,7 @@ func _test_forwarding() -> void:
 	var got := []
 	probe.resolver = func(_action: StringName, _vector: Vector2) -> int: return meaning[0]
 	probe.triggered.connect(func(event: HarnessEvent, output: int) -> void:
-		got.append([event.phase, event.count, output]))
-	InputHarness.config.actions[1].retrigger_enabled = true
+		got.append([event.phase, output]))
 	add_child(probe)
 	key(KEY_C, true)
 	await run(3)
@@ -166,13 +165,12 @@ func _test_forwarding() -> void:
 	await run(28)
 	key(KEY_C, false)
 	await run(2)
-	check(got, [[0, 0, 1], [1, 1, 1], [1, 2, 1], [2, 2, 1]], "locked output on every phase")
+	check(got, [[0, 1], [1, 1]], "locked output on every phase")
 	key(KEY_C, true)
 	key(KEY_C, false)
 	await run(3)
-	check(got.slice(4), [[0, 0, 2], [2, 0, 2]], "a tap inside one tick gets the new meaning")
+	check(got.slice(2), [[0, 2], [1, 2]], "a tap inside one tick gets the new meaning")
 	check(probe.is_held(), false, "nothing left held")
-	InputHarness.config.actions[1].retrigger_enabled = false
 	probe.free()
 
 
