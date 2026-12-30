@@ -745,6 +745,87 @@ func test_focus_with_a_control_menu() -> void:
 		node.free()
 
 
+func _group(members: Array[InputFocus]) -> FocusGroup:
+	var group := FocusGroup.new()
+	group.members = members
+	add_child(group)
+	return group
+
+
+func test_group_shares_input() -> void:
+	InputHarness.set_context(&"gameplay", false)
+	var a := _focus(&"gameplay", [&"jump", &"menu"])
+	var b := _focus(&"gameplay", [&"jump", &"menu"])
+	var c := _focus(&"menu", [&"menu"])
+	var outsider := _focus(&"gameplay", [&"jump"])
+	var inner := _group([c])
+	var group := _group([a, b, inner, a])
+	inner.members = [c, group]  # A loop must not hang.
+	group.grab()
+	press(key(KEY_J))
+	check(a.heard == "jumpD " and b.heard == "jumpD " and outsider.heard == "", "both hear it once")
+	check(a.has_focus() and c.has_focus() and group.is_down(&"jump") and b.is_down(&"jump"), "all have focus")
+	check(a.consume(&"jump") and not a.consume(&"jump") and b.consume(&"jump"), "each consumes for itself")
+	check(not outsider.consume(&"jump"), "but not an outsider")
+	press(key(KEY_ENTER))
+	check(c.heard == "menuD ", "contexts of all members are active")
+	release(key(KEY_ENTER))
+	outsider.grab()
+	check(a.heard.ends_with("jumpU* ") and b.heard.ends_with("jumpU* ") and not a.has_focus(), "all let go")
+	release(key(KEY_J))
+	outsider.free()
+	check(a.has_focus() and b.has_focus(), "and all come back")
+	for node: Node in [a, b, c, inner, group]:
+		node.free()
+
+
+func test_group_members_can_change() -> void:
+	InputHarness.set_context(&"gameplay", false)
+	var a := _focus(&"gameplay", [&"jump"])
+	var b := _focus(&"gameplay", [&"jump"])
+	var group := _group([a])
+	var order := []
+	for pair in [["a", a], ["b", b]]:
+		pair[1].gained.connect(func() -> void: order.append(pair[0] + "+"))
+		pair[1].lost.connect(func() -> void: order.append(pair[0] + "-"))
+	group.grab()
+	press(key(KEY_J))
+	group.members = [b]
+	check(order == ["a+", "a-", "b+"] and a.heard == "jumpD jumpU* " and b.heard == "", "%s" % [order])
+	release(key(KEY_J))
+	check(b.heard == "", "no up without a down")
+	group.members = [a, b]
+	check(order == ["a+", "a-", "b+", "a+"], "b keeps its focus: %s" % [order])
+	remove_child(a)
+	check(not a.has_focus() and b.has_focus(), "a member out of the tree is skipped")
+	add_child(a)
+	check(a.has_focus(), "and rejoins")
+	b.free()
+	press(key(KEY_J))
+	release(key(KEY_J))
+	check(a.heard.ends_with("jumpD jumpU "), "a freed member is no trouble: " + a.heard)
+	a.free()
+	group.free()
+
+
+func test_focus_signals_alternate() -> void:
+	var a := _focus(&"menu", [])
+	var b := _focus(&"menu", [])
+	var c := _focus(&"menu", [])
+	var order := []
+	for pair in [["a", a], ["b", b], ["c", c]]:
+		pair[1].gained.connect(func() -> void: order.append(pair[0] + "+"))
+		pair[1].lost.connect(func() -> void: order.append(pair[0] + "-"))
+	a.lost.connect(c.grab, CONNECT_ONE_SHOT)  # Takes over before b ever starts.
+	a.grab()
+	b.grab()
+	check(order == ["a+", "a-", "c+"] and c.has_focus(), "%s" % [order])
+	c.release()
+	check(order == ["a+", "a-", "c+", "c-", "b+"], "%s" % [order])
+	for node: Node in [a, b, c]:
+		node.free()
+
+
 # --- Recording and replay --------------------------------------------------
 
 ## Logs the tick on which each thing happens, counted from [member start].
@@ -869,6 +950,11 @@ func test_replay_blocks_live_input_everywhere() -> void:
 	press(key(KEY_H))
 	check(pressed[0] == 0 and log_.is_empty(), "controls and actions are both blocked")
 	release(key(KEY_H))
+	press(key(KEY_W))
+	InputHarness.set_context(&"gameplay", false)
+	InputHarness.set_context(&"gameplay", true)
+	check(not InputHarness.is_down(&"move"), "a live key does not carry over into a new context")
+	release(key(KEY_W))
 	InputHarness.stop_replay()
 	press(key(KEY_ENTER))
 	release(key(KEY_ENTER))

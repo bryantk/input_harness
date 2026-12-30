@@ -54,7 +54,7 @@ var _last_process_usec := 0
 var _last_process_frame := -1
 
 ## Every InputFocus that wants input, newest last. Only the last one hears anything.
-var _focus_stack: Array[Node] = []
+var _focus_stack: Array[InputFocus] = []
 ## Focus moved since the current raw event arrived, so that event must not press anything else.
 var _focus_moved := false
 
@@ -91,12 +91,14 @@ class State:
 	var down := false
 	## Pressed, but not accepted. Ignored until released.
 	var rejected := false
-	## Listeners of the InputFocus that had focus at the press. Its UP goes there too.
-	var receiver: Dictionary = {}
+	## Listeners of everyone who had focus at the press. The UP goes there too.
+	var receivers: Array[Dictionary] = []
 	var started := 0.0
 	var last_press := -INF
 	var down_frame := 0
 	var consumable := false
+	## Who has used this press already.
+	var consumers := {}
 	var press_physics := -1
 	var press_process := -1
 	var look_pending: PackedVector2Array = [Vector2.ZERO, Vector2.ZERO]
@@ -164,13 +166,17 @@ func get_look(action_name: StringName, source: StringName = &"") -> Vector2:
 
 ## True once per press: during the tick that first sees it, or within the action's buffer_time.
 func consume(action_name: StringName, source: StringName = &"") -> bool:
+	return _consume(action_name, source, self)
+
+
+func _consume(action_name: StringName, source: StringName, consumer: Node) -> bool:
 	for state: State in _find(action_name, source):
-		if not state.consumable:
+		if not state.consumable or state.consumers.has(consumer):
 			continue
 		var fresh := state.press_physics == Engine.get_physics_frames() \
 			if Engine.is_in_physics_frame() else state.press_process == Engine.get_process_frames()
 		if fresh or _seconds - state.last_press <= state.action.buffer_time:
-			state.consumable = false
+			state.consumers[consumer] = true
 			return true
 	return false
 
@@ -233,8 +239,8 @@ func is_context_active(context_name: StringName) -> bool:
 
 func _live_contexts() -> Array[StringName]:
 	var result := _active_contexts.duplicate()
-	if _get_focus() != null:
-		for context_name: StringName in _get_focus().contexts:
+	for focus in _get_focused():
+		for context_name in focus.contexts:
 			if not result.has(context_name):
 				result.append(context_name)
 	return result
@@ -242,39 +248,29 @@ func _live_contexts() -> Array[StringName]:
 
 # --- Focus. Used through InputFocus ----------------------------------------
 
-func _get_focus() -> Node:
-	return null if _focus_stack.is_empty() else _focus_stack[-1]
+## Everyone who hears input now: the top of the stack, and its members if it is a group.
+func _get_focused() -> Array[InputFocus]:
+	var result: Array[InputFocus] = []
+	if not _focus_stack.is_empty():
+		_focus_stack[-1]._collect(result)
+	return result
 
 
-func _grab_focus(focus: Node) -> void:
-	for context_name: StringName in focus.contexts:
-		if not _contexts.has(context_name):
-			push_error("InputHarness: unknown context '%s'." % context_name)
-	var before := _get_focus()
-	_focus_stack.erase(focus)
-	_focus_stack.append(focus)
-	_move_focus(before)
-
-
-func _release_focus(focus: Node) -> void:
-	var before := _get_focus()
-	_focus_stack.erase(focus)
-	_move_focus(before)
-
-
-func _move_focus(before: Node) -> void:
-	var focus := _get_focus()
-	if focus == before:
+## Runs [param change], then hands input over if it changed who has focus.
+func _change_focus(change: Callable) -> void:
+	var before := _get_focused()
+	change.call()
+	var after := _get_focused()
+	if before == after:
 		return
 	_advance()
 	_focus_moved = true
 	# Actions of always-on contexts are left alone, so a global key is not interrupted.
 	var affected := {}
-	for side in [before, focus]:
-		if side != null:
-			for context_name: StringName in side.contexts:
-				for binding: HarnessBinding in _contexts.get(context_name, []):
-					affected[binding.action] = true
+	for focus: InputFocus in before + after:
+		for context_name in focus.contexts:
+			for binding: HarnessBinding in _contexts.get(context_name, []):
+				affected[binding.action] = true
 	var states: Array[State] = []
 	for action_name: StringName in affected:
 		states.append_array(_states.get(action_name, {}).values())
@@ -288,10 +284,15 @@ func _move_focus(before: Node) -> void:
 	for state in states:
 		_evaluate(state, false)
 	_flush()
-	if before != null:
-		before.lost.emit()
-	if focus != null:
-		focus.gained.emit()
+	# These may move focus again, so each one checks that it is still true.
+	for focus: Variant in before:
+		if is_instance_valid(focus) and focus._entered and not focus.has_focus():
+			focus._entered = false
+			focus.lost.emit()
+	for focus: Variant in after:
+		if is_instance_valid(focus) and not focus._entered and focus.has_focus():
+			focus._entered = true
+			focus.gained.emit()
 
 
 func set_scheme(scheme: HarnessConfig.Scheme) -> void:
@@ -793,11 +794,12 @@ func _begin(state: State) -> void:
 		state.rejected = true
 		return
 	state.down = true
-	state.receiver = _get_focus()._listeners if _get_focus() != null else {}
+	state.receivers.assign(_get_focused().map(func(focus: InputFocus) -> Dictionary: return focus._listeners))
 	state.started = now
 	state.last_press = now
 	state.down_frame = Engine.get_physics_frames()
 	state.consumable = true
+	state.consumers.clear()
 	# Counters move on before each physics tick and after each rendered frame.
 	state.press_physics = Engine.get_physics_frames() + 1
 	state.press_process = Engine.get_process_frames()
@@ -854,7 +856,7 @@ func _queue(state: State, phase: HarnessEvent.Phase, cancelled: bool) -> void:
 	event.strength = 0.0 if phase == HarnessEvent.Phase.UP else state.strength
 	event.vector = state.value
 	event.cancelled = cancelled
-	_outbox.append([event, state.receiver])
+	_outbox.append([event, state.receivers.duplicate()])
 
 
 ## Sends queued events. Listeners may call back into the harness: anything they
@@ -868,7 +870,7 @@ func _flush() -> void:
 		_outbox = []
 		for entry in batch:
 			var event: HarnessEvent = entry[0]
-			for listeners: Dictionary in [_listeners, entry[1]]:
+			for listeners: Dictionary in [_listeners] + entry[1]:
 				var listener: HarnessListener = listeners.get(event.action)
 				if listener == null:
 					continue

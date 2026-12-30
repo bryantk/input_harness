@@ -69,6 +69,10 @@ func _physics_process(_delta: float) -> void:
 - Remove these contexts from the config's `starting_contexts`. What stays there is always on, for things like pause or a debug key; listen for those on `InputHarness`.
 - Menus made of Godot controls can leave `contexts` empty, because Godot moves between the buttons itself. Call `grab_focus()` on a button when `gained` is emitted.
 
+- `gained` and `lost` always alternate, so they work as enter and exit. In between, `has_focus()` is true.
+
+To give several nodes the input together, add a `FocusGroup`, list their `InputFocus` nodes as its `members`, and call `grab()` on the group. Every member hears every event and can `consume()` each press for itself. Assign a new `members` array to change who shares it, even while the group has focus.
+
 There is one focus for the whole game, not one per player.
 
 ## Sources

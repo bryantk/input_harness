@@ -43,6 +43,10 @@ A context decides which actions a key means. An `InputFocus` node decides who he
 - **One press does one thing.** The press that moves focus is never seen by the next holder.
 - **Movement carries over, buttons do not.** A held stick or movement key starts again with a new down. A held button is ignored until it is pressed again.
 
+A `FocusGroup` is a focus that passes input on to several members, which can themselves be groups. All of them have focus while the group is on top.
+
+Focus has two states, on and off, with `gained` and `lost` as the ways in and out. It is deliberately not a larger state machine: input moves in a single step, so there is never a moment when two receivers, or neither, have it. Opening animations and similar steps belong to the menu, which can call `grab()` when it is ready.
+
 Components that listen to `InputHarness` directly are not affected by focus. Separate focus for each player is not supported.
 
 ## What each event carries
