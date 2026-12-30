@@ -19,6 +19,8 @@ enum Timing { PHYSICS, PROCESS, IMMEDIATE }
 @export var actions: Array[StringName] = []
 ## When events are taken from the harness and forwarded.
 @export var timing := Timing.PHYSICS
+## Listen through this instead of directly to the harness, so nothing is held without focus.
+@export var focus: InputFocus
 ## Only follow one source, such as [code]&"gamepad_2"[/code]. Empty follows all of them.
 @export var source := &""
 ## Lock as soon as the input is pressed. When off, a held output stays live until
@@ -57,7 +59,7 @@ func _init() -> void:
 
 func _ready() -> void:
 	for action in actions:
-		var listener := InputHarness.action(action)
+		var listener := focus.action(action) if focus != null else InputHarness.action(action)
 		match timing:
 			Timing.PHYSICS:
 				listener.on_physics(_on_event)

@@ -2,7 +2,7 @@
 
 Dec 26, 2026
 
-The harness is a Godot 4.8 addon that sits between Godot’s raw input and game components. Every source, from keyboard to scripted input, becomes the same event with the same timing rules, so components never need to know what the player is holding. Version 0.4.0 is built and tested in Godot 4.8.
+The harness is a Godot 4.8 addon that sits between Godot’s raw input and game components. Every source, from keyboard to scripted input, becomes the same event with the same timing rules, so components never need to know what the player is holding. Version 0.5.0 is built and tested in Godot 4.8.
 
 ## How input flows
 
@@ -33,6 +33,17 @@ If several events happen between two ticks, a tick listener receives all of them
 ### Repeats
 
 The harness does not repeat a held input, because most listeners do not want it. A component that does creates its own `HoldRepeat` with its own delay and interval, passes it every event and asks it once per tick how many repeats fell due. It follows that component’s delta, so pausing and slow motion apply. After a stall, at most 0.25 s of repeats are caught up.
+
+## Who hears input
+
+A context decides which actions a key means. An `InputFocus` node decides who hears them. Each menu or character has one, and they form a single stack: the last to call `grab()` is the only one that hears anything, and its contexts are active on top of the always-on ones. When it releases or is freed, the one below takes over.
+
+- **The receiver is fixed when the event happens**, even if a physics listener hears it later. An up always goes where its down went.
+- **Losing focus cancels** every held action of the contexts involved. Always-on actions are not interrupted.
+- **One press does one thing.** The press that moves focus is never seen by the next holder.
+- **Movement carries over, buttons do not.** A held stick or movement key starts again with a new down. A held button is ignored until it is pressed again.
+
+Components that listen to `InputHarness` directly are not affected by focus. Separate focus for each player is not supported.
 
 ## What each event carries
 
@@ -210,7 +221,7 @@ The harness cannot remove delay from the hardware, the operating system or Godot
 
 ## Status
 
-- **Built:** events, sources, the config resource, contexts, all delivery choices, `HoldRepeat`, buffering, cooldown, injection, and rebinding with saving.
+- **Built:** events, sources, the config resource, contexts, focus, all delivery choices, `HoldRepeat`, buffering, cooldown, injection, and rebinding with saving.
 - **Included:** a demo scene that lists live events, automated tests and a benchmark.
 - **Not yet done:** trying it with physical gamepads and on Windows and macOS.
 

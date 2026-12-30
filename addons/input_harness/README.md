@@ -48,6 +48,29 @@ func _physics_process(delta: float) -> void:
 
 The newest press repeats. Repeats run on the component's own delta, so they stop when it is paused and slow down with `Engine.time_scale`.
 
+## Focus
+
+When one menu or character should have the input to itself, add an `InputFocus` node as its child, list its `contexts`, and listen and read through that node instead of `InputHarness`:
+
+```gdscript
+@onready var focus: InputFocus = $InputFocus
+
+func _ready() -> void:
+	focus.action(&"jump").on_physics(_on_jump)
+	focus.grab()
+
+func _physics_process(_delta: float) -> void:
+	velocity = speed * focus.get_vector(&"move")  # Zero without focus
+```
+
+- `grab()` takes the focus. `release()`, or leaving the scene tree, gives it back to whoever had it before.
+- Losing focus ends held actions with a cancelled up. The press that moves focus never counts for the next holder.
+- When focus comes back, held movement (axis and vector actions) carries on with a new down. Buttons need a fresh press.
+- Remove these contexts from the config's `starting_contexts`. What stays there is always on, for things like pause or a debug key; listen for those on `InputHarness`.
+- Menus made of Godot controls can leave `contexts` empty, because Godot moves between the buttons itself. Call `grab_focus()` on a button when `gained` is emitted.
+
+There is one focus for the whole game, not one per player.
+
 ## Sources
 
 Every event has a `source`, such as `&"keyboard_1"`, `&"mouse_1"` or `&"gamepad_5"`. Each source holds an action separately, with its own down and up. State calls take an optional source: `InputHarness.is_down(&"jump", &"gamepad_2")`.

@@ -29,6 +29,7 @@ func _reset() -> void:
 	Engine.time_scale = 1.0
 	Engine.max_fps = 0
 	InputHarness._listeners.clear()
+	InputHarness._focus_stack.clear()
 	InputHarness.load_config(_config(), "")
 	wait(10.0)
 	log_.clear()
@@ -568,3 +569,177 @@ func test_bad_config_is_refused() -> void:
 func test_default_config() -> void:
 	var c: HarnessConfig = load("res://addons/input_harness/default_config.tres")
 	check(c.validate().is_empty(), "valid")
+
+
+# --- Focus -----------------------------------------------------------------
+
+## A focus that logs what it hears as text, such as "jumpD jumpU* ". * is cancelled.
+class Listener extends InputFocus:
+	var heard := ""
+	func _init(context: StringName) -> void:
+		contexts = [context]
+	func listen(names: Array[StringName]) -> Listener:
+		for name_ in names:
+			action(name_).triggered.connect(hear)
+		return self
+	func hear(e: HarnessEvent) -> void:
+		heard += "%s%s%s " % [e.action, "DU"[e.phase], "*" if e.cancelled else ""]
+
+
+func _focus(context: StringName, names: Array[StringName]) -> Listener:
+	var focus := Listener.new(context)
+	add_child(focus)
+	return focus.listen(names)
+
+
+func test_focus_goes_to_the_top_only() -> void:
+	InputHarness.set_context(&"gameplay", false)
+	var hero := _focus(&"gameplay", [&"jump", &"menu"])
+	var menu := _focus(&"menu", [&"jump", &"menu"])
+	var popup := _focus(&"menu", [&"menu"])
+	press(key(KEY_J))
+	check(hero.heard == "" and not InputHarness.is_down(&"jump"), "nobody has focus yet")
+	release(key(KEY_J))
+	hero.grab()
+	press(key(KEY_J))
+	check(hero.is_down(&"jump") and not menu.is_down(&"jump"), "state follows focus")
+	menu.grab()
+	check(hero.heard == "jumpD jumpU* " and not hero.is_down(&"jump"), "cancelled: " + hero.heard)
+	release(key(KEY_J))
+	press(key(KEY_ENTER))
+	popup.grab()
+	check(menu.heard == "menuD menuU* " and popup.heard == "", "same context, new focus: " + menu.heard)
+	check(not popup.is_down(&"menu") and not popup.consume(&"menu"), "the opening press is spent")
+	release(key(KEY_ENTER))
+	check(popup.heard == "", "no up without a down: " + popup.heard)
+	press(key(KEY_ENTER))
+	release(key(KEY_ENTER))
+	check(popup.heard == "menuD menuU " and menu.heard == "menuD menuU* ", "only the top hears")
+	press(key(KEY_ENTER))
+	release(key(KEY_ENTER))
+	popup.free()
+	check(menu.has_focus(), "a freed focus hands back")
+	check(not menu.consume(&"menu"), "a finished tap is spent too")
+	hero.grab()
+	hero.release()
+	check(menu.has_focus(), "grabbing again moves it, not copies it")
+	menu.release()
+	check(not menu.has_focus() and InputHarness._focus_stack.is_empty(), "empty")
+	for focus: Node in [hero, menu]:
+		focus.free()
+
+
+func test_focus_change_does_not_reuse_the_press() -> void:
+	InputHarness.set_context(&"gameplay", false)
+	var hero := _focus(&"gameplay", [&"jump", &"ui"])
+	var menu := _focus(&"menu", [&"menu"])
+	hero.grab()
+	menu.grab()
+	var close := func(_e: HarnessEvent) -> void: menu.release()
+	menu.action(&"menu").triggered.connect(close)
+	press(key(KEY_SPACE))  # Space is also jump.
+	check(hero.has_focus() and hero.heard == "" and not hero.consume(&"jump"), "closing does not jump")
+	release(key(KEY_SPACE))
+	check(hero.heard == "", "nor does the release: " + hero.heard)
+	press(key(KEY_SPACE))
+	release(key(KEY_SPACE))
+	check(hero.heard == "jumpD jumpU ", "a fresh press does")
+	menu.action(&"menu").triggered.disconnect(close)
+	# ignore_ui actions fire before the event has finished its way through the game.
+	hero.action(&"ui").triggered.connect(func(e: HarnessEvent) -> void:
+		if e.phase == HarnessEvent.Phase.DOWN:
+			menu.grab())
+	InputHarness.get_bindings(&"menu")[0].event = key(KEY_U)
+	menu.heard = ""
+	press(key(KEY_U))
+	check(menu.has_focus() and menu.heard == "", "opening does not press in the menu: " + menu.heard)
+	release(key(KEY_U))
+	hero.free()
+	menu.free()
+
+
+func test_focus_carries_movement_not_buttons() -> void:
+	InputHarness.set_context(&"gameplay", false)
+	var hero := _focus(&"gameplay", [&"move", &"fire"])
+	var lock := HoldLock.new()
+	lock.timing = HoldLock.Timing.IMMEDIATE
+	lock.actions = [&"move"]
+	lock.focus = hero
+	add_child(lock)
+	var menu := _focus(&"menu", [])
+	hero.grab()
+	send(axis(JOY_AXIS_LEFT_X, 1.0))
+	send(axis(JOY_AXIS_TRIGGER_RIGHT, 1.0))
+	menu.grab()
+	check(hero.get_vector(&"move") == Vector2.ZERO and not lock.is_held(), "still while the menu is open")
+	hero.heard = ""
+	menu.release()
+	check(hero.get_vector(&"move").is_equal_approx(Vector2.RIGHT) and lock.is_held(), "the stick carries on")
+	send(axis(JOY_AXIS_TRIGGER_RIGHT, 0.98))
+	check(hero.heard == "moveD " and not hero.is_down(&"fire"), "the trigger does not: " + hero.heard)
+	send(axis(JOY_AXIS_TRIGGER_RIGHT, 0.0))
+	send(axis(JOY_AXIS_TRIGGER_RIGHT, 1.0))
+	check(hero.is_down(&"fire"), "until it is pulled again")
+	send(axis(JOY_AXIS_TRIGGER_RIGHT, 0.0))
+	send(axis(JOY_AXIS_LEFT_X, 0.0))
+	press(key(KEY_W))
+	menu.grab()
+	hero.heard = ""
+	menu.release()
+	check(hero.heard == "moveD ", "a held movement key carries on: " + hero.heard)
+	release(key(KEY_W))
+	check(hero.heard == "moveD moveU " and hero.get_vector(&"move") == Vector2.ZERO, "and lets go")
+	for node: Node in [hero, menu, lock]:
+		node.free()
+
+
+func test_focus_is_decided_when_the_event_happens() -> void:
+	InputHarness.set_context(&"gameplay", false)
+	var hero := _focus(&"gameplay", [])
+	var menu := _focus(&"gameplay", [])
+	hero.action(&"jump").on_physics(hero.hear)
+	menu.action(&"jump").on_physics(menu.hear)
+	hero.grab()
+	press(key(KEY_J))
+	menu.grab()
+	for i in 3:
+		await get_tree().physics_frame
+	check(hero.heard == "jumpD jumpU* " and menu.heard == "", "%s / %s" % [hero.heard, menu.heard])
+	release(key(KEY_J))
+	hero.free()
+	menu.free()
+
+
+func test_focus_leaves_global_actions_alone() -> void:
+	InputHarness.set_context(&"gameplay", true)
+	var menu := _focus(&"menu", [&"hold"])
+	press(key(KEY_H))
+	menu.grab()
+	check(phases(&"hold") == "D" and InputHarness.is_down(&"hold"), "still held")
+	release(key(KEY_H))
+	check(phases(&"hold") == "DU" and menu.heard == "", "up goes where the down went")
+	menu.free()
+
+
+func test_focus_with_a_control_menu() -> void:
+	InputHarness.set_context(&"gameplay", false)
+	var hero := _focus(&"gameplay", [&"jump"])
+	var menu := InputFocus.new()
+	var button := Button.new()
+	add_child(menu)
+	add_child(button)
+	var order := []
+	menu.gained.connect(func() -> void: order.append("gained"); button.grab_focus())
+	menu.lost.connect(func() -> void: order.append("lost"); button.hide())
+	button.pressed.connect(menu.release)
+	hero.grab()
+	menu.grab()
+	press(key(KEY_SPACE))  # ui_accept, and jump.
+	release(key(KEY_SPACE))
+	check(order == ["gained", "lost"] and hero.has_focus(), "the button closed the menu: %s" % [order])
+	check(hero.heard == "", "without a jump: " + hero.heard)
+	press(key(KEY_SPACE))
+	release(key(KEY_SPACE))
+	check(hero.heard == "jumpD jumpU ", "back in the game: " + hero.heard)
+	for node: Node in [hero, menu, button]:
+		node.free()

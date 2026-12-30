@@ -23,5 +23,6 @@ func _physics_process(_delta: float) -> void:
 - Each action on each source is its own hold. `get_output()` returns the newest one that matches.
 - A held stick or key pair that clearly changes direction is worked out again. See `change_angle` and `change_delay`.
 - With `lock_on_press` off, the output stays live while held until you call `lock()`. Use this when the camera also orbits: call `lock()` when it cuts.
+- Set `focus` to an `InputFocus` to follow input only while that has focus.
 - While this node is paused, new presses are not forwarded. Releases always are.
 - For movement, give the harness action a low `press_threshold`, such as 0.05, so a gentle tilt counts as held.
