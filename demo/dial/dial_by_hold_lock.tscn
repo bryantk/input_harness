@@ -1,9 +1,9 @@
 [gd_scene load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://demo/dial/dial_view.gd" id="1"]
-[ext_resource type="Script" path="res://addons/directional_remap/radial_stepper.gd" id="2"]
+[ext_resource type="Script" path="res://addons/input_harness/radial_stepper.gd" id="2"]
 [ext_resource type="Script" path="res://demo/dial/dial_by_hold_lock.gd" id="3"]
-[ext_resource type="Script" path="res://addons/hold_lock/hold_lock.gd" id="4"]
+[ext_resource type="Script" path="res://addons/input_harness/hold_lock.gd" id="4"]
 
 [node name="DialByHoldLock" type="Control" node_paths=PackedStringArray("stepper")]
 layout_mode = 3

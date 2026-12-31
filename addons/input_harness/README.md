@@ -48,6 +48,62 @@ func _physics_process(delta: float) -> void:
 
 The newest press repeats. Repeats run on the component's own delta, so they stop when it is paused and slow down with `Engine.time_scale`.
 
+## Lock while held
+
+A `HoldLock` node locks what a held input means. List the harness `actions` it follows and give it a `resolver`. The resolver is asked once, when the input is pressed. Its answer stays locked until release and is forwarded with every event.
+
+```gdscript
+# A dial: lock the way it turns.
+hold_lock.resolver = func(action: StringName, _vector: Vector2) -> int:
+	return stepper.get_turn_toward(DIRECTIONS[action])
+hold_lock.triggered.connect(func(event: HarnessEvent, turn: int) -> void: ...)
+
+# Movement: lock the camera's view, so a camera cut does not bend the path.
+hold_lock.resolver = func(_action: StringName, _vector: Vector2) -> Basis:
+	return ViewBasis.from_camera(get_viewport().get_camera_3d())
+
+func _physics_process(_delta: float) -> void:
+	var input := InputHarness.get_vector(&"move")
+	var view: Basis = hold_lock.get_output(&"move", &"", Basis.IDENTITY)
+	var direction := view * Vector3(input.x, 0.0, input.y)
+```
+
+`stepper` is a `RadialStepper`. See [Turn a dial](#turn-a-dial).
+
+- Each action on each source is its own hold. `get_output()` returns the newest one that matches.
+- A held stick or key pair that clearly changes direction is worked out again. See `change_angle` and `change_delay`.
+- With `lock_on_press` off, the output stays live while held until you call `lock()`. Use this when the camera also orbits: call `lock()` when it cuts.
+- Set `focus` to an `InputFocus` to follow input only while that has focus.
+- While this node is paused, new presses are not forwarded. Releases always are.
+- For movement, give the harness action a low `press_threshold`, such as 0.05, so a gentle tilt counts as held.
+
+## Turn a dial
+
+These turn up, down, left and right into the turning of a dial. They also work without the harness.
+
+- `RadialStepper`: the node to add. Call `press`, `repeat` and `release`, and read `angle`.
+- `StepGate`: keeps the newest press while something is mid-step. Use it for anything that moves in steps, such as grid movement.
+- `RadialSelector`: the turning rules on their own.
+- `ViewBasis`: turns a camera's view into directions on the ground.
+
+To drive a dial from harness events:
+
+```gdscript
+var _repeat := HoldRepeat.new()
+
+func _on_right(event: HarnessEvent) -> void:
+	_repeat.feed(event)
+	match event.phase:
+		HarnessEvent.Phase.DOWN:
+			stepper.press(stepper.get_turn_toward(Vector2.RIGHT), event.action)
+		HarnessEvent.Phase.UP:
+			stepper.release(event.action)
+
+func _physics_process(delta: float) -> void:
+	if _repeat.tick(delta) > 0:
+		stepper.repeat(_repeat.action)
+```
+
 ## Focus
 
 When one menu or character should have the input to itself, add an `InputFocus` node as its child, list its `contexts`, and listen and read through that node instead of `InputHarness`:

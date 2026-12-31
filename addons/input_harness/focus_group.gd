@@ -18,7 +18,7 @@ extends InputFocus
 			change.call()
 
 
-func _collect(into: Array[InputFocus]) -> void:
+func _collect(into: Array[Node]) -> void:
 	super(into)
 	if not _in_tree:
 		return

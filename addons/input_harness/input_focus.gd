@@ -57,7 +57,7 @@ func has_focus() -> bool:
 
 
 ## Adds everyone who has focus when this is on top.
-func _collect(into: Array[InputFocus]) -> void:
+func _collect(into: Array[Node]) -> void:
 	if _in_tree:
 		into.append(self)
 

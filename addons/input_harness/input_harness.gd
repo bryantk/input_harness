@@ -54,7 +54,9 @@ var _last_process_usec := 0
 var _last_process_frame := -1
 
 ## Every InputFocus that wants input, newest last. Only the last one hears anything.
-var _focus_stack: Array[InputFocus] = []
+## Typed as Node, because naming InputFocus here makes a load cycle that fails while the plugin
+## is first being enabled, before the autoload exists.
+var _focus_stack: Array[Node] = []
 ## Focus moved since the current raw event arrived, so that event must not press anything else.
 var _focus_moved := false
 
@@ -249,8 +251,8 @@ func _live_contexts() -> Array[StringName]:
 # --- Focus. Used through InputFocus ----------------------------------------
 
 ## Everyone who hears input now: the top of the stack, and its members if it is a group.
-func _get_focused() -> Array[InputFocus]:
-	var result: Array[InputFocus] = []
+func _get_focused() -> Array[Node]:
+	var result: Array[Node] = []
 	if not _focus_stack.is_empty():
 		_focus_stack[-1]._collect(result)
 	return result
@@ -267,7 +269,7 @@ func _change_focus(change: Callable) -> void:
 	_focus_moved = true
 	# Actions of always-on contexts are left alone, so a global key is not interrupted.
 	var affected := {}
-	for focus: InputFocus in before + after:
+	for focus: Node in before + after:
 		for context_name in focus.contexts:
 			for binding: HarnessBinding in _contexts.get(context_name, []):
 				affected[binding.action] = true
@@ -830,7 +832,7 @@ func _begin(state: State) -> void:
 		state.rejected = true
 		return
 	state.down = true
-	state.receivers.assign(_get_focused().map(func(focus: InputFocus) -> Dictionary: return focus._listeners))
+	state.receivers.assign(_get_focused().map(func(focus: Node) -> Dictionary: return focus._listeners))
 	state.started = now
 	state.last_press = now
 	state.down_frame = Engine.get_physics_frames()

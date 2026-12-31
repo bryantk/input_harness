@@ -1,6 +1,6 @@
 # Input Harness lab
 
-A Godot 4.8 project holding the `input_harness`, `directional_remap` and `hold_lock` addons, their tests and demos. See [the design](docs/design.md) for how the harness works.
+A Godot 4.8 project holding the `input_harness` addon, its tests and demos. See [the design](docs/design.md) for how the harness works.
 
 ![Holding a direction through a camera cut](docs/camera_demo.gif)
 ![Three dials driven three ways](docs/dial_demo.gif)

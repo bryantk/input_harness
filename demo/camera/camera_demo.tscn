@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" path="res://demo/camera/camera_demo.gd" id="1_iyfop"]
 [ext_resource type="Script" path="res://demo/camera/camera_mover.gd" id="2_ij1g7"]
-[ext_resource type="Script" path="res://addons/hold_lock/hold_lock.gd" id="3_o0ame"]
+[ext_resource type="Script" path="res://addons/input_harness/hold_lock.gd" id="3_o0ame"]
 
 [sub_resource type="Environment" id="Environment_i7l00"]
 background_mode = 1

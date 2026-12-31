@@ -6,7 +6,6 @@ extends Node
 ## Set [member resolver] to anything that answers "what does this input mean right now?":
 ## which way to turn a dial, which way the camera faces, which menu item is under the
 ## cursor. The answer is asked for once, so later changes do not affect a hold.
-## Needs the input_harness addon.
 
 ## The harness event, forwarded with the output it was locked to. Each hold gives one
 ## DOWN, then one UP, both with the same output unless [signal relocked].
